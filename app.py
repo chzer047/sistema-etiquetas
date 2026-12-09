@@ -13541,9 +13541,14 @@ if _is_active("etiquetas"):
                 m = _re.search(r'PARTIR DE\s+\+?(\d+)\s*(?:\([^)]+\)\s*)?(ANOS?|MESES?)', texto, _re.IGNORECASE)
                 indicativo = f"{m.group(1)} {m.group(2).upper()}" if m else None
 
-                # Restritivo
-                m = _re.search(r'MENORES DE\s+0?(\d+)\s*(ANOS?|MESES?)?', texto, _re.IGNORECASE)
-                restritivo = f"{m.group(1)} {(m.group(2) or 'ANOS').upper()}" if m else None
+                # Restritivo — captura número + unidade, tolerando por extenso entre parênteses
+                # ex: "18 (DEZOITO) MESES" ou "03 (TRÊS) ANOS" ou "3 ANOS"
+                m = _re.search(r'MENORES DE\s+0?(\d+)\s*(?:\([^)]+\)\s*)?(ANOS?|MESES?)', texto, _re.IGNORECASE)
+                if not m:
+                    m = _re.search(r'MENORES DE\s+0?(\d+)', texto, _re.IGNORECASE)
+                    restritivo = f"{m.group(1)} ANOS" if m else None
+                else:
+                    restritivo = f"{m.group(1)} {m.group(2).upper()}" if m else None
 
                 # Quantidade de peças (ex: "1 Unidade" ou "1 Conjunto c/ 03 Peças")
                 m = _re.search(r'1\s+Conjunto\s+c/\s*(\d+)\s+Pe[çc]as?', texto, _re.IGNORECASE)
