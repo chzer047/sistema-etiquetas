@@ -6114,7 +6114,7 @@ def _selo_cache_gravar(variante, registro, hash_modelo, png):
         pass
 
 
-_PRAZO_SELOS_SEG = 240  # máximo que a geração espera pelos selos (1ª vez no PC lento pode levar minutos)
+_PRAZO_SELOS_SEG = 1200  # a geração espera TODOS os selos ficarem prontos (só entrega no fim); 20 min é só trava de segurança
 _SELO_MEM = {}          # (variante, registro, hash_modelo) -> png
 _SELO_THREADS = []
 _SELO_AGENDADOS = set()
@@ -6152,9 +6152,8 @@ _SELO_UNO_FALHOU = [False]  # se o UNO não funcionou nesta máquina, não perde
 def _worker_converter_selos(itens, soffice):
     """Roda em thread (nunca mexe no banco). itens: lista de (chave3, docx_bytes).
     1) lote UNO (rápido, 1 tentativa curta); 2) o MÉTODO ANTIGO (um LibreOffice isolado
-    por selo — o que sempre funcionou nesta instalação), 3 por vez em paralelo."""
+    por selo — o que sempre funcionou nesta instalação), UM por vez (em paralelo dá erro 81)."""
     import tempfile as _tmp, os as _os, shutil as _sh
-    from concurrent.futures import ThreadPoolExecutor as _TPE
     try:
         with _SELO_CONV_LOCK:
             pend = [(k, d) for k, d in itens if k not in _SELO_MEM]
@@ -6198,25 +6197,39 @@ def _worker_converter_selos(itens, soffice):
 
             restantes = [(k, d) for k, d in pend if k not in _SELO_MEM]
             if restantes:
+                import time as _t
                 total = len(pend)
-
-                def _um(item):
-                    k, d = item
-                    erros = []
-                    png = _selo_docx_para_png_metodo_antigo(d, soffice, coletar_erro=erros, timeout_s=45)
+                _SELO_STATUS['fase'] = "limpando o LibreOffice antes de converter"
+                # Um LibreOffice vivo (inclusive o listener da tentativa rápida) causa o erro 81
+                _matar_processos_libreoffice()
+                _t.sleep(1.5)
+                _log_geracao(f"Selos: método antigo, {len(restantes)} selos, um por vez")
+                falhas_seguidas = 0
+                for k, d in restantes:
+                    feitos = sum(1 for kk, _ in pend if kk in _SELO_MEM)
+                    _SELO_STATUS['fase'] = f"convertendo um por um com o LibreOffice ({feitos}/{total})"
+                    png = None
+                    for tent in (1, 2):
+                        erros = []
+                        png = _selo_docx_para_png_metodo_antigo(d, soffice, coletar_erro=erros, timeout_s=60)
+                        if png:
+                            break
+                        msg = str(erros[0])[:120] if erros else "sem detalhe"
+                        _log_geracao(f"Selos: falha ({k[1]}) tentativa {tent}: {msg}")
+                        if msg not in _SELO_DIAG:
+                            _SELO_DIAG.append(msg)
+                        if tent == 1:
+                            _matar_processos_libreoffice()
+                            _t.sleep(1.5)
                     if png:
                         _SELO_MEM[k] = png
+                        falhas_seguidas = 0
                     else:
-                        _log_geracao(f"Selos: método antigo falhou para {k[1]}: {erros[:1]}")
-                        if erros:
-                            _SELO_DIAG.append(str(erros[0])[:160])
-                    _SELO_STATUS['fase'] = (f"convertendo um por um com o LibreOffice "
-                                            f"({sum(1 for kk, _ in pend if kk in _SELO_MEM)}/{total})")
-
-                _SELO_STATUS['fase'] = f"convertendo um por um com o LibreOffice (0/{total})"
-                _log_geracao(f"Selos: método antigo, {len(restantes)} selos, 3 em paralelo")
-                with _TPE(max_workers=3) as ex:
-                    list(ex.map(_um, restantes))
+                        falhas_seguidas += 1
+                        if falhas_seguidas >= 3:
+                            _SELO_DIAG.append("3 falhas seguidas — conversão interrompida")
+                            _log_geracao("Selos: 3 falhas seguidas, abortando")
+                            break
                 _log_geracao(f"Selos: método antigo terminou: {sum(1 for k, _ in pend if k in _SELO_MEM)} de {total}")
     except Exception as e:
         _log_geracao(f"Selos: erro no worker: {type(e).__name__}: {e}")
@@ -6372,7 +6385,7 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
             avisos.append(f"⏳ O LibreOffice ainda estava trabalhando ({_SELO_STATUS.get('fase') or 'convertendo'}). "
                           f"Aguarde e gere de novo — o andamento continua em segundo plano.")
         if _pend and _SELO_DIAG:
-            avisos.append("🔎 Motivo da falha nos selos: " + " | ".join(_SELO_DIAG[-4:]))
+            avisos.append("🔎 Motivo da falha nos selos: " + " | ".join(list(dict.fromkeys(_SELO_DIAG))[-4:]))
         if _pend:
             avisos.append(f"⚠️ {len(_pend)} selo(s) ainda não ficaram prontos (o LibreOffice está lento). "
                           f"A conversão continua em segundo plano: espere cerca de 1 minuto e clique em "
@@ -15183,13 +15196,13 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                     pass
                                 _t0_g = _time_g.time()
                                 _th_ger.start()
-                                while _th_ger.is_alive() and (_time_g.time() - _t0_g) < 330:
+                                while _th_ger.is_alive() and (_time_g.time() - _t0_g) < 1500:
                                     _barra.progress(min(1.0, max(0.0, _estado_g['frac'])),
                                                     text=f"{_estado_g['texto']}  ({int(_time_g.time() - _t0_g)}s)")
                                     _time_g.sleep(0.3)
                                 _barra.empty()
                                 if _th_ger.is_alive():
-                                    st.error(f"⏱️ A geração passou de 5 minutos e foi interrompida na etapa: "
+                                    st.error(f"⏱️ A geração passou de 25 minutos e foi interrompida na etapa: "
                                              f"**{_estado_g['texto']}**. Me envie o arquivo `log_geracao.txt` "
                                              f"(fica na pasta do sistema) que eu descubro o motivo.")
                                     _resultado = None
