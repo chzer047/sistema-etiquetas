@@ -6150,7 +6150,7 @@ def _pre_converter_selos_em_lote(chaves, soffice):
 
 def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_fab, lote,
                           cliente_base_registro, chorao_png_bytes=None, pilha_png_bytes=None,
-                          chorao18_png_bytes=None):
+                          chorao18_png_bytes=None, progresso=None):
     """Gera o Word com todas as etiquetas. O registro vem da BASE (tabela registros),
     buscado por fábrica+família, avisando se não bater com o Excel.
     cliente_base_registro: qual base usar pra buscar o registro (ex: 'BOLSA' ou o cliente escolhido)."""
@@ -6180,6 +6180,14 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
 
     # PRÉ-CONVERSÃO EM LOTE: todos os selos numa única ponte UNO (igual à Rotulagem),
     # em vez de abrir uma conexão com o LibreOffice por selo.
+    def _prog(frac, texto):
+        if progresso:
+            try:
+                progresso(frac, texto)
+            except Exception:
+                pass
+
+    _prog(0.02, "Convertendo os selos (só os que ainda não estão no cache)...")
     _reg_memo = {}
     def _buscar_reg(cb, fab, fam):
         k = (cb, fab, fam)
@@ -6222,6 +6230,7 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
     # listener a cada geração, obrigando um cold-start lento toda vez.
     for idx, cfg in enumerate(itens_config):
         item = cfg['item']
+        _prog(0.3 + 0.7 * idx / max(1, len(itens_config)), f"Montando etiqueta {idx + 1} de {len(itens_config)}...")
         ref_curta, nome_curto = separar_referencia_nome(item['referencia_full'])
 
         idade_fmt = formatar_idade(cfg['idade_num'], cfg['idade_uni']) if cfg.get('idade_num') else None
@@ -14784,6 +14793,20 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                         _df_textos_todos = listar_textos_etiqueta()
                         _NENHUM_TEXTO = "— nenhum —"
 
+                        _editor_visual = st.toggle(
+                            "🎨 Mostrar editor visual (arrastar logo/pilha e dimensões) em cada item",
+                            value=False, key="gerar_editor_visual",
+                            help="Desligado = tela leve e rápida. Ligue só se precisar ajustar posição de logo/pilha ou o tamanho da etiqueta. Com listas grandes, ligar deixa a página bem lenta.")
+                        if _editor_visual and len(_itens_lidos) > 15:
+                            st.warning(f"⚠️ Editor visual ligado com {len(_itens_lidos)} itens: a página pode ficar lenta. Desligue para gerar mais rápido.")
+                        import base64 as _b64_global
+                        _logo_bytes_cur = _cli_prev_data = _pilha_b64_global = None
+                        if _editor_visual:
+                            _logo_bytes_cur, _, _, _ = buscar_logo_cliente(_cliente_gerar)
+                            _cli_prev_data = buscar_cliente_etiqueta(_cliente_gerar)
+                            _pb, _ = buscar_asset_generico("pilha")
+                            _pilha_b64_global = _b64_global.b64encode(_pb).decode() if _pb else None
+
                         for _i, _item in enumerate(_itens_lidos):
                             _ref_curta, _nome_curto = separar_referencia_nome(_item['referencia_full'])
                             _idade_det = detectar_idade_do_nome(_item['nome'])
@@ -14859,124 +14882,122 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                 if not _categorias_deste_tipo:
                                     st.caption("Esse tipo não usa textos de ATENÇÃO/INDICAÇÃO configuráveis.")
 
-                                import streamlit.components.v1 as _stc_prev
-                                import base64 as _b64_prev
-                                _logo_bytes_cur, _, _, _ = buscar_logo_cliente(_cliente_gerar)
+                                if _editor_visual:
+                                    import streamlit.components.v1 as _stc_prev
+                                    import base64 as _b64_prev
 
-                                # Dados reais para o preview da etiqueta
-                                _cli_prev_data = buscar_cliente_etiqueta(_cliente_gerar)
-                                _textos_dir_prev = []
-                                for _cat_pp in _categorias_deste_tipo:
-                                    _titulo_pp = st.session_state.get(f"txt_{_i}_{_cat_pp}", "")
-                                    if _titulo_pp and _titulo_pp != _NENHUM_TEXTO and not _df_textos_todos.empty:
-                                        _m_pp = _df_textos_todos[
-                                            (_df_textos_todos['tipo'] == _tipo) &
-                                            (_df_textos_todos['categoria'] == _cat_pp) &
-                                            (_df_textos_todos['titulo'] == _titulo_pp)
-                                        ]
-                                        if not _m_pp.empty:
-                                            _textos_dir_prev.append((_cat_pp, str(_m_pp.iloc[0]['conteudo'])))
-                                _tem_corda_prev = bool(_item.get('corda', False))
-                                _tipo_chorao_prev = detectar_chorao_18m(_item.get('nome', ''), tem_corda=_tem_corda_prev)
-                                _idade_uni_cur = st.session_state.get(f"idadeuni_{_i}", 'ANOS')
-                                _tem_chorao_prev = bool(_tipo_chorao_prev == 'chorao18' or _idade_uni_cur == 'ANOS')
+                                    # Dados reais para o preview da etiqueta
+                                    _textos_dir_prev = []
+                                    for _cat_pp in _categorias_deste_tipo:
+                                        _titulo_pp = st.session_state.get(f"txt_{_i}_{_cat_pp}", "")
+                                        if _titulo_pp and _titulo_pp != _NENHUM_TEXTO and not _df_textos_todos.empty:
+                                            _m_pp = _df_textos_todos[
+                                                (_df_textos_todos['tipo'] == _tipo) &
+                                                (_df_textos_todos['categoria'] == _cat_pp) &
+                                                (_df_textos_todos['titulo'] == _titulo_pp)
+                                            ]
+                                            if not _m_pp.empty:
+                                                _textos_dir_prev.append((_cat_pp, str(_m_pp.iloc[0]['conteudo'])))
+                                    _tem_corda_prev = bool(_item.get('corda', False))
+                                    _tipo_chorao_prev = detectar_chorao_18m(_item.get('nome', ''), tem_corda=_tem_corda_prev)
+                                    _idade_uni_cur = st.session_state.get(f"idadeuni_{_i}", 'ANOS')
+                                    _tem_chorao_prev = bool(_tipo_chorao_prev == 'chorao18' or _idade_uni_cur == 'ANOS')
 
-                                # Bridge via declare_component: canvas→Streamlit sem manipulação de DOM.
-                                # O componente (height=0, invisível) escuta postMessages do canvas e
-                                # devolve o JSON via setComponentValue → Python recebe em _br.
-                                _br = _etiq_bridge_comp(idx=_i, key=f"etiq_bridge_{_i}", default=None)
-                                _lbk = f"_last_bridge_{_i}"
-                                if _br is not None:
-                                    try:
-                                        import json as _json
-                                        # _br é dict (dataType:'json' parseado pelo Streamlit)
-                                        _bpos = _br if isinstance(_br, dict) else _json.loads(str(_br))
-                                        _br_str = _json.dumps(_bpos, sort_keys=True)
-                                        if _br_str != st.session_state.get(_lbk, ""):
-                                            st.session_state[_lbk] = _br_str
-                                            _clamp = lambda v, mn, mx: max(mn, min(mx, float(v)))
-                                            if 'logo_h'   in _bpos: st.session_state[f"logo_pos_h_{_i}"] = _clamp(_bpos['logo_h'],   0.0, 12.0)
-                                            if 'logo_v'   in _bpos: st.session_state[f"logo_pos_v_{_i}"] = _clamp(_bpos['logo_v'],   0.0, 15.0)
-                                            if 'logo_w'   in _bpos: st.session_state[f"logo_w_{_i}"]     = _clamp(_bpos['logo_w'],   0.5, 11.0)
-                                            if 'logo_hh'  in _bpos: st.session_state[f"logo_hh_{_i}"]    = _clamp(_bpos['logo_hh'],  0.3,  8.0)
-                                            if 'pilha_h'  in _bpos: st.session_state[f"pilha_pos_h_{_i}"]= _clamp(_bpos['pilha_h'],  0.0, 10.0)
-                                            if 'pilha_v'  in _bpos: st.session_state[f"pilha_pos_v_{_i}"]= _clamp(_bpos['pilha_v'], -2.0,  5.0)
-                                            if 'pilha_w'  in _bpos: st.session_state[f"pilha_w_{_i}"]    = _clamp(_bpos['pilha_w'],  0.3,  4.0)
-                                            if 'pilha_hh' in _bpos: st.session_state[f"pilha_hh_{_i}"]   = _clamp(_bpos['pilha_hh'], 0.3,  4.0)
-                                            if 'label_w'  in _bpos: st.session_state[f"label_w_{_i}"]    = _clamp(_bpos['label_w'],  5.0, 30.0)
-                                            if 'label_h'  in _bpos: st.session_state[f"label_h_{_i}"]    = _clamp(_bpos['label_h'],  2.0, 20.0)
-                                    except Exception:
-                                        pass
+                                    # Bridge via declare_component: canvas→Streamlit sem manipulação de DOM.
+                                    # O componente (height=0, invisível) escuta postMessages do canvas e
+                                    # devolve o JSON via setComponentValue → Python recebe em _br.
+                                    _br = _etiq_bridge_comp(idx=_i, key=f"etiq_bridge_{_i}", default=None)
+                                    _lbk = f"_last_bridge_{_i}"
+                                    if _br is not None:
+                                        try:
+                                            import json as _json
+                                            # _br é dict (dataType:'json' parseado pelo Streamlit)
+                                            _bpos = _br if isinstance(_br, dict) else _json.loads(str(_br))
+                                            _br_str = _json.dumps(_bpos, sort_keys=True)
+                                            if _br_str != st.session_state.get(_lbk, ""):
+                                                st.session_state[_lbk] = _br_str
+                                                _clamp = lambda v, mn, mx: max(mn, min(mx, float(v)))
+                                                if 'logo_h'   in _bpos: st.session_state[f"logo_pos_h_{_i}"] = _clamp(_bpos['logo_h'],   0.0, 12.0)
+                                                if 'logo_v'   in _bpos: st.session_state[f"logo_pos_v_{_i}"] = _clamp(_bpos['logo_v'],   0.0, 15.0)
+                                                if 'logo_w'   in _bpos: st.session_state[f"logo_w_{_i}"]     = _clamp(_bpos['logo_w'],   0.5, 11.0)
+                                                if 'logo_hh'  in _bpos: st.session_state[f"logo_hh_{_i}"]    = _clamp(_bpos['logo_hh'],  0.3,  8.0)
+                                                if 'pilha_h'  in _bpos: st.session_state[f"pilha_pos_h_{_i}"]= _clamp(_bpos['pilha_h'],  0.0, 10.0)
+                                                if 'pilha_v'  in _bpos: st.session_state[f"pilha_pos_v_{_i}"]= _clamp(_bpos['pilha_v'], -2.0,  5.0)
+                                                if 'pilha_w'  in _bpos: st.session_state[f"pilha_w_{_i}"]    = _clamp(_bpos['pilha_w'],  0.3,  4.0)
+                                                if 'pilha_hh' in _bpos: st.session_state[f"pilha_hh_{_i}"]   = _clamp(_bpos['pilha_hh'], 0.3,  4.0)
+                                                if 'label_w'  in _bpos: st.session_state[f"label_w_{_i}"]    = _clamp(_bpos['label_w'],  5.0, 30.0)
+                                                if 'label_h'  in _bpos: st.session_state[f"label_h_{_i}"]    = _clamp(_bpos['label_h'],  2.0, 20.0)
+                                        except Exception:
+                                            pass
 
-                                # --- Dimensões da etiqueta ---
-                                st.markdown("**📐 Dimensões da etiqueta:**")
-                                _dc1, _dc2 = st.columns(2)
-                                with _dc1:
-                                    st.caption("Largura total (cm)")
-                                    _label_w = st.number_input(f"lw_etiq_{_i}", 5.0, 30.0, 11.48, 0.1, key=f"label_w_{_i}", format="%.2f", label_visibility="collapsed")
-                                with _dc2:
-                                    st.caption("Altura (cm)")
-                                    _label_h = st.number_input(f"lh_etiq_{_i}", 2.0, 20.0, 5.74, 0.1, key=f"label_h_{_i}", format="%.2f", label_visibility="collapsed")
+                                    # --- Dimensões da etiqueta ---
+                                    st.markdown("**📐 Dimensões da etiqueta:**")
+                                    _dc1, _dc2 = st.columns(2)
+                                    with _dc1:
+                                        st.caption("Largura total (cm)")
+                                        _label_w = st.number_input(f"lw_etiq_{_i}", 5.0, 30.0, 11.48, 0.1, key=f"label_w_{_i}", format="%.2f", label_visibility="collapsed")
+                                    with _dc2:
+                                        st.caption("Altura (cm)")
+                                        _label_h = st.number_input(f"lh_etiq_{_i}", 2.0, 20.0, 5.74, 0.1, key=f"label_h_{_i}", format="%.2f", label_visibility="collapsed")
 
-                                # --- Posição da imagem de pilha (apenas itens pilha) ---
-                                _pilha_b64_prev = None
-                                if _tem_pilha_det:
-                                    st.markdown("**📍 Posição e tamanho da imagem de pilha:**")
-                                    _pc1, _pc2 = st.columns(2)
-                                    with _pc1:
-                                        st.caption("H (cm, esquerda)  ·  V (cm, ADVERTÊNCIA)")
-                                        _pp_h = st.number_input(f"ph_{_i}", 0.0, 10.0, 1.767, 0.05, key=f"pilha_pos_h_{_i}", format="%.2f", label_visibility="collapsed")
-                                        _pp_v = st.number_input(f"pv_{_i}", -2.0, 5.0, 0.172, 0.05, key=f"pilha_pos_v_{_i}", format="%.2f", label_visibility="collapsed")
-                                    with _pc2:
-                                        st.caption("Largura (cm)  ·  Altura (cm)")
-                                        _pp_w = st.number_input(f"pw_{_i}", 0.3, 4.0, 1.0, 0.05, key=f"pilha_w_{_i}", format="%.2f", label_visibility="collapsed")
-                                        _pp_hh = st.number_input(f"phh_{_i}", 0.3, 4.0, 0.95, 0.05, key=f"pilha_hh_{_i}", format="%.2f", label_visibility="collapsed")
-                                    _pilha_bytes_prev2, _ = buscar_asset_generico("pilha")
-                                    _pilha_b64_prev = _b64_prev.b64encode(_pilha_bytes_prev2).decode() if _pilha_bytes_prev2 else None
-                                else:
-                                    _pp_h, _pp_v, _pp_w, _pp_hh = 1.767, 0.172, 1.0, 0.95
-
-                                # --- Logo do cliente ---
-                                _usar_logo_i = False
-                                _lh, _lv, _lw, _lhh = 0.5, 5.0, 2.0, 1.0
-                                _logo_b64_for_canvas = None
-                                if _logo_bytes_cur:
-                                    st.markdown("**🎨 Logo do cliente:**")
-                                    _usar_logo_i = st.checkbox("📌 Adicionar logo nesta etiqueta", value=False, key=f"usar_logo_{_i}")
-                                    if _usar_logo_i:
-                                        _logo_b64_for_canvas = _b64_prev.b64encode(_logo_bytes_cur).decode()
-                                        _lc1, _lc2 = st.columns(2)
-                                        with _lc1:
-                                            st.caption("H (cm, esquerda)  ·  V (cm, topo)")
-                                            _lh = st.number_input(f"lh_{_i}", 0.0, 12.0, 0.5, 0.05, key=f"logo_pos_h_{_i}", format="%.2f", label_visibility="collapsed")
-                                            _lv = st.number_input(f"lv_{_i}", 0.0, 15.0, 5.0, 0.05, key=f"logo_pos_v_{_i}", format="%.2f", label_visibility="collapsed")
-                                        with _lc2:
+                                    # --- Posição da imagem de pilha (apenas itens pilha) ---
+                                    _pilha_b64_prev = None
+                                    if _tem_pilha_det:
+                                        st.markdown("**📍 Posição e tamanho da imagem de pilha:**")
+                                        _pc1, _pc2 = st.columns(2)
+                                        with _pc1:
+                                            st.caption("H (cm, esquerda)  ·  V (cm, ADVERTÊNCIA)")
+                                            _pp_h = st.number_input(f"ph_{_i}", 0.0, 10.0, 1.767, 0.05, key=f"pilha_pos_h_{_i}", format="%.2f", label_visibility="collapsed")
+                                            _pp_v = st.number_input(f"pv_{_i}", -2.0, 5.0, 0.172, 0.05, key=f"pilha_pos_v_{_i}", format="%.2f", label_visibility="collapsed")
+                                        with _pc2:
                                             st.caption("Largura (cm)  ·  Altura (cm)")
-                                            _lw = st.number_input(f"lw_{_i}", 0.5, 11.0, 2.0, 0.05, key=f"logo_w_{_i}", format="%.2f", label_visibility="collapsed")
-                                            _lhh = st.number_input(f"lhh_{_i}", 0.3, 8.0, 1.0, 0.05, key=f"logo_hh_{_i}", format="%.2f", label_visibility="collapsed")
+                                            _pp_w = st.number_input(f"pw_{_i}", 0.3, 4.0, 1.0, 0.05, key=f"pilha_w_{_i}", format="%.2f", label_visibility="collapsed")
+                                            _pp_hh = st.number_input(f"phh_{_i}", 0.3, 4.0, 0.95, 0.05, key=f"pilha_hh_{_i}", format="%.2f", label_visibility="collapsed")
+                                        _pilha_b64_prev = _pilha_b64_global
+                                    else:
+                                        _pp_h, _pp_v, _pp_w, _pp_hh = 1.767, 0.172, 1.0, 0.95
 
-                                # --- Canvas unificado: pilha + logo no mesmo preview ---
-                                if True:
-                                    st.caption("💡 Redimensione o canvas (alça no canto inferior direito) para ajustar a etiqueta. Arraste ⚡ pilha (laranja) ou 🏷 logo (azul) · alça no canto = redimensionar elemento.")
-                                    _canvas_html = _html_drag_etiqueta_canvas(
-                                        tipo_etiqueta=_tipo,
-                                        pilha_b64=_pilha_b64_prev if _tem_pilha_det else None,
-                                        pilha_h_cm=_pp_h, pilha_v_cm=_pp_v,
-                                        pilha_w_cm=_pp_w, pilha_hh_cm=_pp_hh,
-                                        logo_b64=_logo_b64_for_canvas,
-                                        logo_h_cm=_lh, logo_v_cm=_lv,
-                                        logo_w_cm=_lw, logo_hh_cm=_lhh,
-                                        cliente_info=_cli_prev_data,
-                                        item_nome=_nome_curto,
-                                        item_ref=_ref_curta,
-                                        item_qtd=str(_item.get('qtd', '')),
-                                        textos_dir=_textos_dir_prev,
-                                        tem_chorao=_tem_chorao_prev,
-                                        item_idx=_i,
-                                        larg_cm=_label_w,
-                                        alt_cm=_label_h,
-                                    )
-                                    _stc_prev.html(_canvas_html, height=max(520, int(_label_h * 36) + 80))
+                                    # --- Logo do cliente ---
+                                    _usar_logo_i = False
+                                    _lh, _lv, _lw, _lhh = 0.5, 5.0, 2.0, 1.0
+                                    _logo_b64_for_canvas = None
+                                    if _logo_bytes_cur:
+                                        st.markdown("**🎨 Logo do cliente:**")
+                                        _usar_logo_i = st.checkbox("📌 Adicionar logo nesta etiqueta", value=False, key=f"usar_logo_{_i}")
+                                        if _usar_logo_i:
+                                            _logo_b64_for_canvas = _b64_prev.b64encode(_logo_bytes_cur).decode()
+                                            _lc1, _lc2 = st.columns(2)
+                                            with _lc1:
+                                                st.caption("H (cm, esquerda)  ·  V (cm, topo)")
+                                                _lh = st.number_input(f"lh_{_i}", 0.0, 12.0, 0.5, 0.05, key=f"logo_pos_h_{_i}", format="%.2f", label_visibility="collapsed")
+                                                _lv = st.number_input(f"lv_{_i}", 0.0, 15.0, 5.0, 0.05, key=f"logo_pos_v_{_i}", format="%.2f", label_visibility="collapsed")
+                                            with _lc2:
+                                                st.caption("Largura (cm)  ·  Altura (cm)")
+                                                _lw = st.number_input(f"lw_{_i}", 0.5, 11.0, 2.0, 0.05, key=f"logo_w_{_i}", format="%.2f", label_visibility="collapsed")
+                                                _lhh = st.number_input(f"lhh_{_i}", 0.3, 8.0, 1.0, 0.05, key=f"logo_hh_{_i}", format="%.2f", label_visibility="collapsed")
+
+                                    # --- Canvas unificado: pilha + logo no mesmo preview ---
+                                    if True:
+                                        st.caption("💡 Redimensione o canvas (alça no canto inferior direito) para ajustar a etiqueta. Arraste ⚡ pilha (laranja) ou 🏷 logo (azul) · alça no canto = redimensionar elemento.")
+                                        _canvas_html = _html_drag_etiqueta_canvas(
+                                            tipo_etiqueta=_tipo,
+                                            pilha_b64=_pilha_b64_prev if _tem_pilha_det else None,
+                                            pilha_h_cm=_pp_h, pilha_v_cm=_pp_v,
+                                            pilha_w_cm=_pp_w, pilha_hh_cm=_pp_hh,
+                                            logo_b64=_logo_b64_for_canvas,
+                                            logo_h_cm=_lh, logo_v_cm=_lv,
+                                            logo_w_cm=_lw, logo_hh_cm=_lhh,
+                                            cliente_info=_cli_prev_data,
+                                            item_nome=_nome_curto,
+                                            item_ref=_ref_curta,
+                                            item_qtd=str(_item.get('qtd', '')),
+                                            textos_dir=_textos_dir_prev,
+                                            tem_chorao=_tem_chorao_prev,
+                                            item_idx=_i,
+                                            larg_cm=_label_w,
+                                            alt_cm=_label_h,
+                                        )
+                                        _stc_prev.html(_canvas_html, height=max(520, int(_label_h * 36) + 80))
 
                     with st.container(border=True):
                         st.markdown("##### 5️⃣ Gerar")
@@ -15023,13 +15044,18 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                 _pilha_bytes, _ = buscar_asset_generico("pilha")
                                 _chorao18_bytes, _ = buscar_asset_generico("chorao18")
 
-                                with st.spinner("Gerando etiquetas... (a conversão dos selos pode levar um tempo)"):
+                                _barra = st.progress(0.0, text="Preparando...")
+                                def _prog(frac, texto, _b=_barra):
+                                    _b.progress(min(1.0, max(0.0, frac)), text=texto)
+                                with st.spinner("Gerando etiquetas..."):
                                     _resultado = _gerar_lote_etiquetas(
                                         _itens_config, _cli, _origem_gerar, _solicitante_cnpj,
                                         _data_fab_gerar, _lote_gerar, _cliente_base_reg,
                                         chorao_png_bytes=_chorao_bytes, pilha_png_bytes=_pilha_bytes,
-                                        chorao18_png_bytes=_chorao18_bytes
+                                        chorao18_png_bytes=_chorao18_bytes,
+                                        progresso=_prog
                                     )
+                                _barra.empty()
                                 if _resultado and _resultado.get('docx'):
                                     st.session_state['etiq_docx_bytes'] = _resultado['docx']
                                     st.session_state['etiq_avisos'] = _resultado.get('avisos', [])
