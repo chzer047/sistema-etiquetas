@@ -6075,6 +6075,7 @@ _PRAZO_SELOS_SEG = 40   # máximo que a geração espera pelos selos; o resto se
 _SELO_MEM = {}          # (variante, registro, hash_modelo) -> png
 _SELO_THREADS = []
 _SELO_AGENDADOS = set()
+_SELO_DIAG = []         # últimos motivos de falha da conversão (mostrados nos avisos)
 import threading as _threading_selos
 _SELO_CONV_LOCK = _threading_selos.Lock()
 
@@ -6109,6 +6110,7 @@ def _worker_converter_selos(itens, soffice):
             pend = [(k, d) for k, d in itens if k not in _SELO_MEM]
             if not pend:
                 return
+            _SELO_DIAG.clear()
             pasta = _tmp.mkdtemp(prefix="cxml_etq_lote_")
             try:
                 jobs, cam = [], {}
@@ -6138,17 +6140,36 @@ def _worker_converter_selos(itens, soffice):
                                 pass
                 _log_geracao(f"Selos: lote deu {sum(1 for k in cam if k in _SELO_MEM)} de {len(cam)}")
                 if "TIMEOUT" in lg:
-                    return  # LibreOffice travado: tentar um a um só pioraria
-                for k, d in pend:
-                    if k in _SELO_MEM:
-                        continue
-                    erros = []
-                    png = selo_docx_para_png(d, soffice, coletar_erro=erros)
-                    if png:
-                        _SELO_MEM[k] = png
-                    else:
-                        _log_geracao(f"Selos: falha individual: {erros[:2]} — abortando os demais")
-                        break
+                    _SELO_DIAG.append("LibreOffice não respondeu no lote (timeout)")
+                    return  # LibreOffice travado: tentar de novo só pioraria
+                if not all(k in _SELO_MEM for k in cam):
+                    _SELO_DIAG.extend(l for l in lg if "Lote finalizado" in l or "UNO" in l or "listener" in l.lower())
+                    # Reserva: UM único soffice converte todos os arquivos (uma partida só),
+                    # com perfil fixo (só a 1ª vez é lenta) e tempo folgado.
+                    import subprocess as _sp
+                    faltam = {k: v for k, v in cam.items() if k not in _SELO_MEM}
+                    perfil = _montar_uri_perfil(_os.path.join(_pasta_trabalho_uno(), "selo_profile"))
+                    cmd = [soffice, "--headless", "--norestore", "--invisible", "--nologo",
+                           "--nofirststartwizard", "--nodefault", "--nolockcheck",
+                           f"-env:UserInstallation={perfil}", "--convert-to", "png", "--outdir", pasta]
+                    cmd += [dp for dp, _pp in faltam.values()]
+                    _log_geracao(f"Selos: reserva — 1 soffice para {len(faltam)} arquivos")
+                    try:
+                        r = _sp.run(cmd, capture_output=True, stdin=_sp.DEVNULL, timeout=max(120, 8 * len(faltam)))
+                        _log_geracao(f"Selos: reserva terminou, código={r.returncode}")
+                        if r.returncode != 0:
+                            _SELO_DIAG.append(f"soffice (reserva) código {r.returncode}: "
+                                              f"{(r.stderr or b'').decode('utf-8', 'ignore')[:150]}")
+                    except Exception as e:
+                        _log_geracao(f"Selos: reserva falhou: {type(e).__name__}: {e}")
+                        _SELO_DIAG.append(f"soffice (reserva): {type(e).__name__}")
+                    for k, (dp, pp) in faltam.items():
+                        if _os.path.exists(pp):
+                            try:
+                                _SELO_MEM[k] = _png_selo_recortado(pp)
+                            except Exception:
+                                pass
+                    _log_geracao(f"Selos: após reserva {sum(1 for k in cam if k in _SELO_MEM)} de {len(cam)}")
             finally:
                 _sh.rmtree(pasta, ignore_errors=True)
     except Exception as e:
@@ -6215,32 +6236,11 @@ def _aguardar_selos(prazo):
     return any(t.is_alive() for t in _SELO_THREADS)
 
 
-def _registros_normalizados(cliente_base):
-    rows = cursor.execute("""
-    SELECT fabrica, familia, registro FROM registros
-    WHERE UPPER(cliente_base) = UPPER(?)
-    """, (clean(cliente_base),)).fetchall()
-    return [(clean(f).upper(), re.sub(r'\D', '', str(m or '')), r) for f, m, r in rows]
-
-
-def _match_registro(rows_norm, fabrica, familia):
-    fam_num = re.sub(r'\D', '', str(familia or ''))
-    fab_limpa = clean(fabrica).upper()
-    for _fab_r, _fam_r, _reg in rows_norm:
-        _fab_ok = (fab_limpa == _fab_r) or (fab_limpa and fab_limpa in _fab_r) or (_fab_r and _fab_r in fab_limpa)
-        if _fab_ok and fam_num and fam_num == _fam_r and _reg:
-            return _reg
-    return None
-
-
-def _chaves_selos(pares, cliente_base_registro):
-    """pares: [(item, variante)] -> lista única de (variante, registro) que precisam de selo."""
-    rows = _registros_normalizados(cliente_base_registro)
+def _chaves_selos(pares):
+    """pares: [(item, variante)] -> lista única de (variante, registro DA PLANILHA) que precisam de selo."""
     chaves = []
     for item, variante in pares:
-        reg_x = re.sub(r'\s', '', item.get('registro', '') or '')
-        reg_b = re.sub(r'\s', '', _match_registro(rows, item.get('fabrica', ''), item.get('familia', '')) or '')
-        reg = reg_b or reg_x
+        reg = re.sub(r'\s', '', item.get('registro', '') or '')
         if reg and buscar_modelo_selo(variante):
             chaves.append((variante, reg))
     return list(dict.fromkeys(chaves))
@@ -6294,20 +6294,16 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
             except Exception:
                 pass
 
-    _prog(0.01, "Lendo registros da base...")
-    _rows_reg = _registros_normalizados(cliente_base_registro)
-
-    def _buscar_reg(cb, fab, fam):
-        return _match_registro(_rows_reg, fab, fam)
-
     _t_selos = _time_selo.time()
     if _soffice_existe:
         _prog(0.03, "Preparando selos (cache + conversão em segundo plano)...")
-        _chaves_lote = _chaves_selos([(c['item'], c['variante']) for c in itens_config], cliente_base_registro)
+        _chaves_lote = _chaves_selos([(c['item'], c['variante']) for c in itens_config])
         _convertidos, _pend, _vivo = _pre_converter_selos_em_lote(_chaves_lote, soffice)
         _cache_selo.update(_convertidos)
         avisos.append(f"ℹ️ Selos: {len(_convertidos)} de {len(_chaves_lote)} prontos em "
                       f"{_time_selo.time() - _t_selos:.0f}s.")
+        if _pend and _SELO_DIAG:
+            avisos.append("🔎 Motivo da falha nos selos: " + " | ".join(_SELO_DIAG[-4:]))
         if _pend:
             avisos.append(f"⚠️ {len(_pend)} selo(s) ainda não ficaram prontos (o LibreOffice está lento). "
                           f"A conversão continua em segundo plano: espere cerca de 1 minuto e clique em "
@@ -6332,29 +6328,10 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
         idade_fmt = formatar_idade(cfg['idade_num'], cfg['idade_uni']) if cfg.get('idade_num') else None
         qtd_fmt = formatar_quantidade(cfg.get('pecas', 1)) or "1 Unidade"
 
-        # --- REGISTRO: busca na BASE por fábrica+família ---
-        registro_excel = re.sub(r'\s', '', item.get('registro', '') or '')
-        registro_base = _buscar_reg(
-            cliente_base_registro, item.get('fabrica', ''), item.get('familia', '')
-        )
-        registro_base = re.sub(r'\s', '', registro_base or '')
-
-        if registro_base:
-            registro = registro_base
-            # Avisa se o registro da base não bate com o do Excel
-            if registro_excel and registro_base != registro_excel:
-                avisos.append(
-                    f"⚠️ Item {ref_curta} (Fáb {item.get('fabrica','?')}/Fam {item.get('familia','?')}): "
-                    f"registro da base ({registro_base}) ≠ Excel ({registro_excel}). Usei o da base."
-                )
-        else:
-            # Não achou na base: usa o do Excel como fallback, mas avisa
-            registro = registro_excel
-            avisos.append(
-                f"⚠️ Item {ref_curta}: não achei registro na base para Fábrica '{item.get('fabrica','?')}' "
-                f"+ Família '{item.get('familia','?')}' (cliente base '{cliente_base_registro}'). "
-                f"Usei o do Excel ({registro_excel or 'vazio'})."
-            )
+        # --- REGISTRO: sempre o da planilha (Excel) ---
+        registro = re.sub(r'\s', '', item.get('registro', '') or '')
+        if not registro:
+            avisos.append(f"⚠️ Item {ref_curta}: sem registro na planilha — selo não pode ser gerado.")
 
         # Selo (já resolvido antes do laço: cache ou conversão em segundo plano)
         selo_png = _cache_selo.get((cfg['variante'], registro))
@@ -15063,7 +15040,7 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                             _aquecer_libreoffice(_localizar_soffice())
                             _pares_bg = [(_it_bg, st.session_state.get(f"variante_{_ib}", _VARIANTES[0]))
                                          for _ib, _it_bg in enumerate(_itens_lidos)]
-                            _chv_bg = _chaves_selos(_pares_bg, _cliente_base_reg)
+                            _chv_bg = _chaves_selos(_pares_bg)
                             _sig_bg = hash(tuple(_chv_bg))
                             if st.session_state.get('_selos_bg_sig') != _sig_bg:
                                 st.session_state['_selos_bg_sig'] = _sig_bg
