@@ -4323,7 +4323,7 @@ def _converter_lote_via_uno_listener(jobs, soffice_path, _log=None, timeout=None
         _registrar("Falha ao escrever o script auxiliar de conversão em lote")
         return None
 
-    if not _iniciar_listener_libreoffice(soffice_path):
+    if not _iniciar_listener_libreoffice(soffice_path, timeout_inicio=60):
         _registrar("Não consegui iniciar/conectar ao listener (lote)")
         return None
 
@@ -6062,20 +6062,12 @@ def _selo_cache_gravar(variante, registro, hash_modelo, png):
         pass
 
 
-@st.cache_resource(show_spinner=False)
-def _aquecer_libreoffice(_soffice):
-    """Sobe o listener do LibreOffice em segundo plano (uma vez por sessão do app),
-    pra a primeira conversão de selo não pagar a partida a frio."""
-    import threading as _th
-    _th.Thread(target=lambda: _iniciar_listener_libreoffice(_soffice, timeout_inicio=60), daemon=True).start()
-    return True
-
-
-_PRAZO_SELOS_SEG = 40   # máximo que a geração espera pelos selos; o resto segue em segundo plano
+_PRAZO_SELOS_SEG = 240  # máximo que a geração espera pelos selos (1ª vez no PC lento pode levar minutos)
 _SELO_MEM = {}          # (variante, registro, hash_modelo) -> png
 _SELO_THREADS = []
 _SELO_AGENDADOS = set()
 _SELO_DIAG = []         # últimos motivos de falha da conversão (mostrados nos avisos)
+_SELO_STATUS = {'fase': ''}  # o que o worker está fazendo agora (mostrado na barra)
 import threading as _threading_selos
 _SELO_CONV_LOCK = _threading_selos.Lock()
 
@@ -6122,6 +6114,7 @@ def _worker_converter_selos(itens, soffice):
                     jobs.append((dp, pp, "writer_png_Export"))
                     cam[k] = (dp, pp)
                 _log_geracao(f"Selos: convertendo {len(jobs)} em lote (UNO)")
+                _SELO_STATUS['fase'] = "abrindo o LibreOffice (conexão rápida)"
                 lg = []
                 try:
                     res = _converter_lote_via_uno_listener(
@@ -6154,6 +6147,7 @@ def _worker_converter_selos(itens, soffice):
                            f"-env:UserInstallation={perfil}", "--convert-to", "png", "--outdir", pasta]
                     cmd += [dp for dp, _pp in faltam.values()]
                     _log_geracao(f"Selos: reserva — 1 soffice para {len(faltam)} arquivos")
+                    _SELO_STATUS['fase'] = "abrindo o LibreOffice pelo método de reserva (na 1ª vez pode levar alguns minutos)"
                     try:
                         r = _sp.run(cmd, capture_output=True, stdin=_sp.DEVNULL, timeout=max(120, 8 * len(faltam)))
                         _log_geracao(f"Selos: reserva terminou, código={r.returncode}")
@@ -6177,6 +6171,7 @@ def _worker_converter_selos(itens, soffice):
     finally:
         for k, _d in itens:
             _SELO_AGENDADOS.discard(k)
+        _SELO_STATUS['fase'] = ""
         _log_geracao("Selos: worker terminou")
 
 
@@ -6225,14 +6220,21 @@ def _agendar_selos(faltam, soffice):
     th.start()
 
 
-def _aguardar_selos(prazo):
+def _aguardar_selos(prazo, chaves3=None, progresso=None):
+    """Espera os workers até `prazo` s, avisando o andamento. Para cedo se tudo ficou pronto."""
     import time as _t
-    fim = _t.time() + prazo
-    for th in list(_SELO_THREADS):
-        resta = fim - _t.time()
-        if resta <= 0:
+    ini = _t.time()
+    while _t.time() - ini < prazo:
+        vivos = [t for t in _SELO_THREADS if t.is_alive()]
+        if not vivos:
             break
-        th.join(resta)
+        if chaves3 and all(k in _SELO_MEM for k in chaves3):
+            break
+        if progresso:
+            n = sum(1 for k in (chaves3 or []) if k in _SELO_MEM)
+            progresso(f"Selos {n}/{len(chaves3 or [])} — {_SELO_STATUS.get('fase') or 'convertendo'} "
+                      f"({int(_t.time() - ini)}s)")
+        _t.sleep(1.0)
     return any(t.is_alive() for t in _SELO_THREADS)
 
 
@@ -6246,7 +6248,7 @@ def _chaves_selos(pares):
     return list(dict.fromkeys(chaves))
 
 
-def _pre_converter_selos_em_lote(chaves, soffice, prazo=None):
+def _pre_converter_selos_em_lote(chaves, soffice, prazo=None, progresso=None):
     """Garante os selos: cache (memória/banco) + conversão em segundo plano esperando no
     máximo `prazo` s. Retorna ({(var,reg): png}, pendentes[(var,reg)], ainda_rodando)."""
     prazo = _PRAZO_SELOS_SEG if prazo is None else prazo
@@ -6254,7 +6256,7 @@ def _pre_converter_selos_em_lote(chaves, soffice, prazo=None):
     if not faltam:
         return prontos, [], False
     _agendar_selos(faltam, soffice)
-    vivo = _aguardar_selos(prazo)
+    vivo = _aguardar_selos(prazo, [(cv, cr, h) for cv, cr, h in faltam], progresso)
     prontos2, faltam2 = _selos_prontos_e_faltantes(chaves)
     return prontos2, [(cv, cr) for cv, cr, _h in faltam2], vivo
 
@@ -6298,10 +6300,14 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
     if _soffice_existe:
         _prog(0.03, "Preparando selos (cache + conversão em segundo plano)...")
         _chaves_lote = _chaves_selos([(c['item'], c['variante']) for c in itens_config])
-        _convertidos, _pend, _vivo = _pre_converter_selos_em_lote(_chaves_lote, soffice)
+        _convertidos, _pend, _vivo = _pre_converter_selos_em_lote(_chaves_lote, soffice,
+                                                                 progresso=lambda t: _prog(0.1, t))
         _cache_selo.update(_convertidos)
         avisos.append(f"ℹ️ Selos: {len(_convertidos)} de {len(_chaves_lote)} prontos em "
                       f"{_time_selo.time() - _t_selos:.0f}s.")
+        if _pend and _vivo:
+            avisos.append(f"⏳ O LibreOffice ainda estava trabalhando ({_SELO_STATUS.get('fase') or 'convertendo'}). "
+                          f"Aguarde e gere de novo — o andamento continua em segundo plano.")
         if _pend and _SELO_DIAG:
             avisos.append("🔎 Motivo da falha nos selos: " + " | ".join(_SELO_DIAG[-4:]))
         if _pend:
@@ -15037,7 +15043,6 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                     with st.container(border=True):
                         st.markdown("##### 5️⃣ Gerar")
                         try:
-                            _aquecer_libreoffice(_localizar_soffice())
                             _pares_bg = [(_it_bg, st.session_state.get(f"variante_{_ib}", _VARIANTES[0]))
                                          for _ib, _it_bg in enumerate(_itens_lidos)]
                             _chv_bg = _chaves_selos(_pares_bg)
@@ -15115,13 +15120,13 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                     pass
                                 _t0_g = _time_g.time()
                                 _th_ger.start()
-                                while _th_ger.is_alive() and (_time_g.time() - _t0_g) < 180:
+                                while _th_ger.is_alive() and (_time_g.time() - _t0_g) < 330:
                                     _barra.progress(min(1.0, max(0.0, _estado_g['frac'])),
                                                     text=f"{_estado_g['texto']}  ({int(_time_g.time() - _t0_g)}s)")
                                     _time_g.sleep(0.3)
                                 _barra.empty()
                                 if _th_ger.is_alive():
-                                    st.error(f"⏱️ A geração passou de 3 minutos e foi interrompida na etapa: "
+                                    st.error(f"⏱️ A geração passou de 5 minutos e foi interrompida na etapa: "
                                              f"**{_estado_g['texto']}**. Me envie o arquivo `log_geracao.txt` "
                                              f"(fica na pasta do sistema) que eu descubro o motivo.")
                                     _resultado = None
