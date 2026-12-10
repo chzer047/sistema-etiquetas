@@ -14930,6 +14930,7 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                             _tem_pilha_det = detectar_tem_pilha_do_nome(_item['nome'])
                             _tipo_sugerido = "pilha" if _tem_pilha_det else "padrao"
                             _is_18m = bool(re.search(r'\+\s*18\s*M[EÊ]S', str(_item.get('nome', '')).upper()))
+                            _sem_restricao = ('SEM RESTRI' in str(_item.get('nome', '')).upper()) and not detectar_restritivo_do_nome(_item.get('nome', ''))
 
                             with st.expander(f"{_ref_curta} — {_nome_curto[:50]}", expanded=(_i < 3)):
                                 cc1, cc2, cc3, cc4 = st.columns(4)
@@ -14968,9 +14969,9 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                             _opcoes_df = _df_textos_todos
                                         _opcoes = [_NENHUM_TEXTO] + list(_opcoes_df['titulo'])
                                         # +18m sem pilha → ATENÇÃO fica vazia por padrão
-                                        _aten_18m_sem_pilha = (_cat == 'ATENÇÃO' and _is_18m and not _tem_pilha_det)
+                                        _aten_18m_sem_pilha = (_cat == 'ATENÇÃO' and (_is_18m or _sem_restricao) and not _tem_pilha_det)
                                         # +18m com pilha → prefere texto de ATENÇÃO SEM "partes pequenas"
-                                        _aten_18m_com_pilha = (_cat == 'ATENÇÃO' and _is_18m and _tem_pilha_det)
+                                        _aten_18m_com_pilha = (_cat == 'ATENÇÃO' and (_is_18m or _sem_restricao) and _tem_pilha_det)
                                         if _aten_18m_sem_pilha:
                                             _default_idx = 0
                                         elif _aten_18m_com_pilha and not _opcoes_df.empty:
@@ -14993,9 +14994,9 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                             index=_default_idx,
                                             key=f"txt_{_i}_{_cat}")
                                         if _aten_18m_sem_pilha:
-                                            st.caption("ℹ️ +18m sem pilha: ATENÇÃO deixada em branco automaticamente.")
+                                            st.caption("ℹ️ Item sem restrição de idade e sem pilha: ATENÇÃO deixada em branco automaticamente.")
                                         elif _aten_18m_com_pilha:
-                                            st.caption("ℹ️ +18m com pilha: selecionado texto de montagem por adulto (sem partes pequenas).")
+                                            st.caption("ℹ️ Item sem restrição de idade, com pilha: selecionado texto sem 'partes pequenas'.")
                                 if not _categorias_deste_tipo:
                                     st.caption("Esse tipo não usa textos de ATENÇÃO/INDICAÇÃO configuráveis.")
 
@@ -15386,6 +15387,7 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                             _tem_pilha_det = detectar_tem_pilha_do_nome(_item['nome'])
                             _tipo_sugerido = "pilha" if _tem_pilha_det else "padrao"
                             _is_18m = bool(re.search(r'\+\s*18\s*M[EÊ]S', str(_item.get('nome', '')).upper()))
+                            _sem_restricao = ('SEM RESTRI' in str(_item.get('nome', '')).upper()) and not detectar_restritivo_do_nome(_item.get('nome', ''))
 
                             with st.expander(f"{_ref_curta} — {_nome_curto[:50]}", expanded=(_i < 3)):
                                 _rot_cli_item = st.selectbox("🏢 Importador", _rot_cli_opcoes, key=f"rot_cli_{_i}")
@@ -15427,8 +15429,8 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                         else:
                                             _opcoes_df = _df_textos_todos_rot
                                         _opcoes = [_NENHUM_TEXTO_ROT] + list(_opcoes_df['titulo'])
-                                        _aten_18m_sem_pilha = (_cat == 'ATENÇÃO' and _is_18m and not _tem_pilha_det)
-                                        _aten_18m_com_pilha = (_cat == 'ATENÇÃO' and _is_18m and _tem_pilha_det)
+                                        _aten_18m_sem_pilha = (_cat == 'ATENÇÃO' and (_is_18m or _sem_restricao) and not _tem_pilha_det)
+                                        _aten_18m_com_pilha = (_cat == 'ATENÇÃO' and (_is_18m or _sem_restricao) and _tem_pilha_det)
                                         if _aten_18m_sem_pilha:
                                             _default_idx = 0
                                         elif _aten_18m_com_pilha and not _opcoes_df.empty:
@@ -15449,9 +15451,9 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                             index=_default_idx,
                                             key=f"rot_txt_{_i}_{_cat}")
                                         if _aten_18m_sem_pilha:
-                                            st.caption("ℹ️ +18m sem pilha: ATENÇÃO deixada em branco automaticamente.")
+                                            st.caption("ℹ️ Item sem restrição de idade e sem pilha: ATENÇÃO deixada em branco automaticamente.")
                                         elif _aten_18m_com_pilha:
-                                            st.caption("ℹ️ +18m com pilha: selecionado texto de montagem por adulto.")
+                                            st.caption("ℹ️ Item sem restrição de idade, com pilha: selecionado texto sem 'partes pequenas'.")
                                 if not _categorias_rot:
                                     st.caption("Esse tipo não usa textos de ATENÇÃO/INDICAÇÃO configuráveis.")
 
