@@ -6019,6 +6019,61 @@ window.addEventListener('load',function(){{
 </script></body></html>"""
 
 
+_ORCAMENTO_SELOS_SEG = 90  # tempo máximo total gasto convertendo selos antes de desistir e entregar o Word sem eles
+
+
+def _pre_converter_selos_em_lote(chaves, soffice):
+    """Converte todos os selos (variante, registro) numa única ponte UNO.
+    Retorna dict {(variante, registro): png_bytes}. Em qualquer falha devolve
+    só o que conseguiu (possivelmente vazio) — o chamador cai no modo individual."""
+    import tempfile as _tmp, os as _os, shutil as _sh
+    from PIL import Image as _Img, ImageOps as _IO
+    from io import BytesIO as _Bio
+
+    resultado = {}
+    if not chaves:
+        return resultado
+    pasta = _tmp.mkdtemp(prefix="cxml_etq_lote_")
+    try:
+        jobs, caminhos = [], {}
+        for cv, cr in chaves:
+            docx_b = gerar_selo_com_registro(cv, cr)
+            if not docx_b:
+                continue
+            cr_safe = re.sub(r'[/\\:*?"<>|]', '_', cr)
+            docx_p = _os.path.join(pasta, f"selo_{cv}_{cr_safe}.docx")
+            png_p = docx_p[:-5] + ".png"
+            with open(docx_p, "wb") as f:
+                f.write(docx_b)
+            jobs.append((docx_p, png_p, "writer_png_Export"))
+            caminhos[(cv, cr)] = (docx_p, png_p)
+        if not jobs:
+            return resultado
+        try:
+            res = _converter_lote_via_uno_listener(jobs, soffice)
+        except Exception:
+            res = None
+        if res is None:
+            return resultado
+        for chave, (dp, pp) in caminhos.items():
+            ok, _ = res.get(dp, (False, None))
+            if not (ok and _os.path.exists(pp)):
+                continue
+            try:
+                img = _Img.open(pp)
+                bbox = _IO.invert(img.convert("RGB")).getbbox()
+                if bbox:
+                    img = img.crop(bbox)
+                out = _Bio()
+                img.save(out, format="PNG")
+                resultado[chave] = out.getvalue()
+            except Exception:
+                pass
+    finally:
+        _sh.rmtree(pasta, ignore_errors=True)
+    return resultado
+
+
 def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_fab, lote,
                           cliente_base_registro, chorao_png_bytes=None, pilha_png_bytes=None,
                           chorao18_png_bytes=None):
@@ -6043,9 +6098,26 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
             textos_por_chave[(_row['tipo'], _row['categoria'], _row['titulo'])] = _row['conteudo']
 
     _cache_selo = {}
+    _NAO_TENTADO = object()  # distingue "ainda não tentou" de "tentou e falhou" (None)
+    import time as _time_selo
     # Persiste entre gerações: se LibreOffice falhou na última, não tenta de novo
     import streamlit as _st_lo
     _lo_indisponivel = _st_lo.session_state.get('_lo_indisponivel', False)
+
+    # PRÉ-CONVERSÃO EM LOTE: todos os selos numa única ponte UNO (igual à Rotulagem),
+    # em vez de abrir uma conexão com o LibreOffice por selo.
+    _t_selos = _time_selo.time()
+    if not _lo_indisponivel and _soffice_existe:
+        _chaves_lote = []
+        for _cfg in itens_config:
+            _it = _cfg['item']
+            _reg_x = re.sub(r'\s', '', _it.get('registro', '') or '')
+            _reg_b = re.sub(r'\s', '', buscar_registro_por_fabrica_familia(
+                cliente_base_registro, _it.get('fabrica', ''), _it.get('familia', '')) or '')
+            _reg_f = _reg_b or _reg_x
+            if _reg_f and buscar_modelo_selo(_cfg['variante']):
+                _chaves_lote.append((_cfg['variante'], _reg_f))
+        _cache_selo.update(_pre_converter_selos_em_lote(list(dict.fromkeys(_chaves_lote)), soffice))
 
     doc = _Doc()
     for section in doc.sections:
@@ -6091,8 +6163,9 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
 
         # Selo
         _chave_selo = (cfg['variante'], registro)
-        selo_png = _cache_selo.get(_chave_selo)
-        if selo_png is None:
+        selo_png = _cache_selo.get(_chave_selo, _NAO_TENTADO)
+        if selo_png is _NAO_TENTADO:
+            selo_png = None
             _modelo_existe = buscar_modelo_selo(cfg['variante'])
             if not _modelo_existe:
                 avisos.append(f"Item {ref_curta}: modelo de selo '{cfg['variante']}' NÃO está cadastrado "
@@ -6102,6 +6175,11 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
             else:
                 _selo_docx = gerar_selo_com_registro(cfg['variante'], registro)
                 if _selo_docx:
+                    if not _lo_indisponivel and (_time_selo.time() - _t_selos) > _ORCAMENTO_SELOS_SEG:
+                        _lo_indisponivel = True
+                        avisos.append(f"⚠️ Conversão de selos passou de {_ORCAMENTO_SELOS_SEG}s — "
+                                      f"os selos restantes foram pulados para entregar o Word. "
+                                      f"Verifique o LibreOffice e gere de novo.")
                     if _lo_indisponivel:
                         avisos.append(f"Item {ref_curta}: LibreOffice indisponível — selo não gerado.")
                     else:
