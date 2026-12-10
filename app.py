@@ -4061,6 +4061,41 @@ def _matar_processos_libreoffice():
             pass
 
 
+def _run_com_prazo(cmd, timeout, env=None):
+    """Roda um comando SEM pipes (saída em arquivos temporários) e, se estourar o
+    tempo, mata a ÁRVORE de processos. Evita o travamento do subprocess.run no
+    Windows quando um processo-neto segura os pipes depois do timeout.
+    Retorna (returncode ou None, stdout, stderr, estourou)."""
+    import subprocess as _sp, tempfile as _tf, os as _o, time as _t
+    fo, fe = _tf.TemporaryFile(), _tf.TemporaryFile()
+    try:
+        kw = {"creationflags": 0x08000000} if _o.name == "nt" else {}
+        proc = _sp.Popen(cmd, stdout=fo, stderr=fe, stdin=_sp.DEVNULL, env=env, **kw)
+        fim = _t.time() + timeout
+        while proc.poll() is None and _t.time() < fim:
+            _t.sleep(0.2)
+        estourou = proc.poll() is None
+        if estourou:
+            try:
+                if _o.name == "nt":
+                    _sp.run(["taskkill", "/F", "/T", "/PID", str(proc.pid)], capture_output=True, timeout=10)
+                else:
+                    proc.kill()
+            except Exception:
+                pass
+            try:
+                proc.wait(timeout=5)
+            except Exception:
+                pass
+        fo.seek(0)
+        fe.seek(0)
+        return (None if estourou else proc.returncode,
+                fo.read().decode("utf-8", "ignore"), fe.read().decode("utf-8", "ignore"), estourou)
+    finally:
+        fo.close()
+        fe.close()
+
+
 class _TarefaLibreOfficeLimpa:
     """Context manager: garante que não há LibreOffice pendurado antes de começar
     a tarefa, e limpa de novo ao final (sucesso ou erro), pra próxima tarefa
@@ -4336,15 +4371,19 @@ def _converter_lote_via_uno_listener(jobs, soffice_path, _log=None, timeout=None
 
         _registrar(f"Convertendo lote de {len(jobs)} arquivo(s) numa única ponte UNO...")
         try:
-            _res = _spwL.run(
+            _rc, _out, _err, _estourou = _run_com_prazo(
                 [_suporte["python_lo"], _script, _manifesto_path],
-                capture_output=True, timeout=timeout or max(60, 5 * len(jobs)), text=True
-            )
+                timeout or max(60, 5 * len(jobs)))
         except Exception as _e:
             _registrar(f"Exceção ao chamar conversor em lote: {type(_e).__name__}: {_e}")
-            if _log is not None and isinstance(_e, _spwL.TimeoutExpired):
+            return None
+        if _estourou:
+            _registrar("Conversor em lote estourou o tempo (LibreOffice não respondeu).")
+            if _log is not None:
                 _log.append("TIMEOUT")
             return None
+        import types as _types
+        _res = _types.SimpleNamespace(returncode=_rc, stdout=_out, stderr=_err)
 
         _resultados = {}
         for _linha in (_res.stdout or "").splitlines():
@@ -4403,8 +4442,10 @@ def _verificar_suporte_uno(_soffice_path):
     _ultimo_erro = None
     for _tentativa in range(2):
         try:
-            _res = _spw.run([_python_lo, "-c", "import uno; print('OK')"],
-                             capture_output=True, timeout=20, text=True)
+            _rc_u, _out_u, _err_u, _est_u = _run_com_prazo([_python_lo, "-c", "import uno; print('OK')"], 20)
+            import types as _types_u
+            _res = _types_u.SimpleNamespace(returncode=_rc_u if _rc_u is not None else -1, stdout=_out_u,
+                                            stderr=("timeout" if _est_u else _err_u))
             if _res.returncode == 0 and "OK" in (_res.stdout or ""):
                 _r = {"suportado": True, "motivo": None, "python_lo": _python_lo}
                 _suporte_uno_cache[_soffice_path] = _r
@@ -6095,8 +6136,10 @@ def _png_selo_recortado(caminho_png):
 
 
 def _worker_converter_selos(itens, soffice):
-    """Roda em thread (nunca mexe no banco). itens: lista de (chave3, docx_bytes)."""
-    import tempfile as _tmp, os as _os, shutil as _sh
+    """Roda em thread (nunca mexe no banco). itens: lista de (chave3, docx_bytes).
+    Ordem: lote UNO -> se não respondeu, reinicia o LibreOffice e tenta o lote de novo
+    -> reserva (1 soffice p/ todos)."""
+    import tempfile as _tmp, os as _os, shutil as _sh, time as _t
     try:
         with _SELO_CONV_LOCK:
             pend = [(k, d) for k, d in itens if k not in _SELO_MEM]
@@ -6110,59 +6153,63 @@ def _worker_converter_selos(itens, soffice):
                     dp = _os.path.join(pasta, f"selo_{i}.docx")
                     with open(dp, "wb") as f:
                         f.write(d)
-                    pp = dp[:-5] + ".png"
-                    jobs.append((dp, pp, "writer_png_Export"))
-                    cam[k] = (dp, pp)
-                _log_geracao(f"Selos: convertendo {len(jobs)} em lote (UNO)")
-                _SELO_STATUS['fase'] = "abrindo o LibreOffice (conexão rápida)"
-                lg = []
-                try:
-                    res = _converter_lote_via_uno_listener(
-                        jobs, soffice, _log=lg, timeout=min(120, max(45, 2 * len(jobs))))
-                except Exception as e:
-                    res = None
-                    _log_geracao(f"Selos: exceção no lote: {type(e).__name__}: {e}")
-                for linha in lg:
-                    _log_geracao("  " + linha)
-                if res:
+                    jobs.append((dp, dp[:-5] + ".png", "writer_png_Export"))
+                    cam[k] = (dp, dp[:-5] + ".png")
+
+                def _ler_pngs():
                     for k, (dp, pp) in cam.items():
-                        if res.get(dp, (False,))[0] and _os.path.exists(pp):
+                        if k not in _SELO_MEM and _os.path.exists(pp):
                             try:
                                 _SELO_MEM[k] = _png_selo_recortado(pp)
                             except Exception:
                                 pass
-                _log_geracao(f"Selos: lote deu {sum(1 for k in cam if k in _SELO_MEM)} de {len(cam)}")
-                if "TIMEOUT" in lg:
-                    _SELO_DIAG.append("LibreOffice não respondeu no lote (timeout)")
-                    return  # LibreOffice travado: tentar de novo só pioraria
-                if not all(k in _SELO_MEM for k in cam):
-                    _SELO_DIAG.extend(l for l in lg if "Lote finalizado" in l or "UNO" in l or "listener" in l.lower())
-                    # Reserva: UM único soffice converte todos os arquivos (uma partida só),
-                    # com perfil fixo (só a 1ª vez é lenta) e tempo folgado.
-                    import subprocess as _sp
-                    faltam = {k: v for k, v in cam.items() if k not in _SELO_MEM}
+
+                for tentativa in (1, 2):
+                    _SELO_STATUS['fase'] = ("abrindo o LibreOffice (conexão rápida)" if tentativa == 1
+                                            else "reiniciando o LibreOffice (a conexão anterior não respondeu)")
+                    _log_geracao(f"Selos: lote UNO, tentativa {tentativa}, {len(jobs)} arquivos")
+                    lg = []
+                    try:
+                        _converter_lote_via_uno_listener(
+                            jobs, soffice, _log=lg, timeout=min(120, max(45, 2 * len(jobs))))
+                    except Exception as e:
+                        _log_geracao(f"Selos: exceção no lote: {type(e).__name__}: {e}")
+                    for linha in lg:
+                        _log_geracao("  " + linha)
+                    _ler_pngs()
+                    feitos = sum(1 for k in cam if k in _SELO_MEM)
+                    _log_geracao(f"Selos: tentativa {tentativa} deu {feitos} de {len(cam)}")
+                    if feitos == len(cam):
+                        return
+                    _SELO_DIAG.extend(l for l in lg if "Lote finalizado" in l or "UNO" in l
+                                      or "listener" in l.lower() or "estourou" in l)
+                    if tentativa == 1 and feitos == 0:
+                        _matar_processos_libreoffice()
+                        _t.sleep(2)
+                    else:
+                        break
+
+                # Reserva: UM único soffice converte todos os arquivos que faltam
+                faltam = {k: v for k, v in cam.items() if k not in _SELO_MEM}
+                if faltam:
+                    _SELO_STATUS['fase'] = "abrindo o LibreOffice pelo método de reserva (na 1ª vez pode levar alguns minutos)"
                     perfil = _montar_uri_perfil(_os.path.join(_pasta_trabalho_uno(), "selo_profile"))
                     cmd = [soffice, "--headless", "--norestore", "--invisible", "--nologo",
                            "--nofirststartwizard", "--nodefault", "--nolockcheck",
                            f"-env:UserInstallation={perfil}", "--convert-to", "png", "--outdir", pasta]
                     cmd += [dp for dp, _pp in faltam.values()]
                     _log_geracao(f"Selos: reserva — 1 soffice para {len(faltam)} arquivos")
-                    _SELO_STATUS['fase'] = "abrindo o LibreOffice pelo método de reserva (na 1ª vez pode levar alguns minutos)"
                     try:
-                        r = _sp.run(cmd, capture_output=True, stdin=_sp.DEVNULL, timeout=max(120, 8 * len(faltam)))
-                        _log_geracao(f"Selos: reserva terminou, código={r.returncode}")
-                        if r.returncode != 0:
-                            _SELO_DIAG.append(f"soffice (reserva) código {r.returncode}: "
-                                              f"{(r.stderr or b'').decode('utf-8', 'ignore')[:150]}")
+                        rc, _o, er, est = _run_com_prazo(cmd, max(120, 8 * len(faltam)))
+                        _log_geracao(f"Selos: reserva terminou, código={rc}, estourou={est}")
+                        if est:
+                            _SELO_DIAG.append("reserva: o LibreOffice não terminou a tempo")
+                        elif rc != 0:
+                            _SELO_DIAG.append(f"reserva: código {rc} {er[:150]}")
                     except Exception as e:
                         _log_geracao(f"Selos: reserva falhou: {type(e).__name__}: {e}")
-                        _SELO_DIAG.append(f"soffice (reserva): {type(e).__name__}")
-                    for k, (dp, pp) in faltam.items():
-                        if _os.path.exists(pp):
-                            try:
-                                _SELO_MEM[k] = _png_selo_recortado(pp)
-                            except Exception:
-                                pass
+                        _SELO_DIAG.append(f"reserva: {type(e).__name__}")
+                    _ler_pngs()
                     _log_geracao(f"Selos: após reserva {sum(1 for k in cam if k in _SELO_MEM)} de {len(cam)}")
             finally:
                 _sh.rmtree(pasta, ignore_errors=True)
@@ -6306,6 +6353,16 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
         avisos.append(f"ℹ️ Selos: {len(_convertidos)} de {len(_chaves_lote)} prontos em "
                       f"{_time_selo.time() - _t_selos:.0f}s.")
         if _pend and _vivo:
+            try:
+                import sys as _sys_t, traceback as _tb_t, os as _os_t
+                _frames = _sys_t._current_frames()
+                for _th in _SELO_THREADS:
+                    if _th.is_alive() and _th.ident in _frames:
+                        _st = _tb_t.extract_stack(_frames[_th.ident])[-5:]
+                        avisos.append("🧵 Parado em: " + " → ".join(
+                            f"{_os_t.path.basename(f.filename)}:{f.lineno} {f.name}" for f in _st))
+            except Exception:
+                pass
             avisos.append(f"⏳ O LibreOffice ainda estava trabalhando ({_SELO_STATUS.get('fase') or 'convertendo'}). "
                           f"Aguarde e gere de novo — o andamento continua em segundo plano.")
         if _pend and _SELO_DIAG:
