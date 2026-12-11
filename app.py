@@ -14991,45 +14991,65 @@ if _is_active("etiquetas_lote"):
             _dl2.download_button(f"⬇️ Baixar {len(_corrigidos)} Word(s) corrigido(s) (.zip)", _buf_z.getvalue(),
                                  "etiquetas_corrigidas.zip", "application/zip", key="lote_dl_corrigidos")
 
-        # ---- Detalhe de um arquivo por vez (evita carregar centenas de painéis) ----
+        # ---- Detalhes: mesmas informações da conferência normal ----
         if _lt_ok_arqs:
             st.divider()
-            st.markdown("#### 🔎 Detalhes")
+            st.markdown("#### 🔎 Detalhes — o que está errado e o que conferir manualmente")
+            st.caption("❌ = erro (a etiqueta diverge do Excel) · ⚠️ = confira manualmente (ex.: registro não lido pelo OCR, "
+                       "possível erro de escrita) · ✅ = tudo certo")
             _dc1, _dc2 = st.columns([2, 1])
-            _nomes_arq = [a['nome'] for a in _lt_ok_arqs]
+            _TODOS_ARQ = "📋 Todos os arquivos"
+            _nomes_arq = [_TODOS_ARQ] + [a['nome'] for a in _lt_ok_arqs]
             _sel_arq = _dc1.selectbox("Arquivo", _nomes_arq, key="lote_sel_arquivo")
             _filtro_lt = _dc2.radio("Mostrar:", ["Apenas com erro", "Todas", "Apenas OK"], horizontal=True, key="lote_filtro")
-            _arq_sel = next(a for a in _lt_ok_arqs if a['nome'] == _sel_arq)
-            if _arq_sel.get('refs_duplicadas'):
-                st.error(f"🔁 {len(_arq_sel['refs_duplicadas'])} referência(s) duplicada(s) neste arquivo: "
-                         + ", ".join(f"`{k}` ({v}×)" for k, v in _arq_sel['refs_duplicadas'].items()))
-            for _r in _arq_sel['resultados']:
-                if _filtro_lt == "Apenas com erro" and _r['status'] == '✅':
-                    continue
-                if _filtro_lt == "Apenas OK" and _r['status'] != '✅':
-                    continue
-                _dup_b = "  🔁 DUPLICADA" if _r.get('duplicada') else ""
-                with st.expander(f"{_r['status']} {_r['ref'][:70]}{_dup_b}"):
-                    for _e in _r['erros']:
-                        st.error(f"❌ {_e}")
-                    for _av in _r.get('avisos', []):
-                        st.warning(_av)
-                    for _o in _r['ok']:
-                        st.success(_o)
-                    _pr = _r.get('prova_real')
-                    if _pr:
-                        st.markdown("**🔍 Prova real (conferência manual)**")
-                        _p1, _p2 = st.columns(2)
-                        with _p1:
-                            st.caption("Código de barras — Excel")
-                            st.code(_pr['cod_barras_excel'])
-                            st.caption("Registro — Excel")
-                            st.code(_pr['registro_excel'])
-                        with _p2:
-                            st.caption("Código de barras — Etiqueta")
-                            st.code(_pr['cod_barras_etiqueta'])
-                            st.caption("Registro — Etiqueta")
-                            st.code(_pr['registro_etiqueta'])
+            _alvo_arqs = _lt_ok_arqs if _sel_arq == _TODOS_ARQ else [a for a in _lt_ok_arqs if a['nome'] == _sel_arq]
+            _LIMITE_PAINEIS = 150
+            _mostrados = 0
+            _ocultos = 0
+            for _arq_sel in _alvo_arqs:
+                if _arq_sel.get('refs_duplicadas'):
+                    st.error(f"🔁 {_arq_sel['nome']}: {len(_arq_sel['refs_duplicadas'])} referência(s) duplicada(s): "
+                             + ", ".join(f"`{k}` ({v}×)" for k, v in _arq_sel['refs_duplicadas'].items()))
+                _lote_txt = ", ".join(_arq_sel.get('lotes') or [])
+                for _r in _arq_sel['resultados']:
+                    if _filtro_lt == "Apenas com erro" and _r['status'] == '✅':
+                        continue
+                    if _filtro_lt == "Apenas OK" and _r['status'] != '✅':
+                        continue
+                    if _mostrados >= _LIMITE_PAINEIS:
+                        _ocultos += 1
+                        continue
+                    _mostrados += 1
+                    _dup_b = "  🔁 DUPLICADA" if _r.get('duplicada') else ""
+                    _origem_b = f"  — {_arq_sel['nome']}" + (f" (lote {_lote_txt})" if _lote_txt else "") if _sel_arq == _TODOS_ARQ else ""
+                    with st.expander(f"{_r['status']} {_r['ref'][:70]}{_dup_b}{_origem_b}"):
+                        for _e in _r['erros']:
+                            st.error(f"❌ {_e}")
+                        for _av in _r.get('avisos', []):
+                            st.warning(_av)
+                        for _o in _r['ok']:
+                            st.success(_o)
+                        if not _r['erros'] and not _r['ok'] and not _r.get('avisos'):
+                            st.info("Sem dados suficientes para conferir")
+                        _pr = _r.get('prova_real')
+                        if _pr:
+                            st.markdown("**🔍 Prova real (conferência manual)**")
+                            _p1, _p2 = st.columns(2)
+                            with _p1:
+                                st.caption("Código de barras — Excel")
+                                st.code(_pr['cod_barras_excel'])
+                                st.caption("Registro — Excel")
+                                st.code(_pr['registro_excel'])
+                            with _p2:
+                                st.caption("Código de barras — Etiqueta")
+                                st.code(_pr['cod_barras_etiqueta'])
+                                st.caption("Registro — Etiqueta")
+                                st.code(_pr['registro_etiqueta'])
+            if _ocultos:
+                st.info(f"Mostrando os primeiros {_LIMITE_PAINEIS} painéis; há mais {_ocultos} que não aparecem aqui. "
+                        f"Escolha um arquivo específico, ou baixe o relatório em Excel acima com tudo.")
+            if _mostrados == 0 and not _ocultos:
+                st.success("Nada para mostrar com esse filtro.")
 
         if st.button("🗑️ Limpar resultados", key="lote_btn_limpar"):
             st.session_state.pop('lote_conf', None)
