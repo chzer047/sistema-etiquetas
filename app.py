@@ -9240,6 +9240,7 @@ _nav_btn("Confirmação",     "confirmacao",  "✅")
 _nav_btn("Pesquisa",        "pesquisa",     "🔍")
 _nav_btn("Sistema 5",       "sistema5",     "📦")
 _nav_btn("Gerar Etiquetas",  "gerar_etiquetas",  "🎨")
+_nav_btn("Gerar por Lote",   "gerar_lote",       "🗂️")
 _nav_btn("Gerar Descrições", "gerar_descricoes", "✍️")
 
 st.sidebar.markdown("<div style='color:rgba(255,255,255,0.35);font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:0 4px;margin:8px 0 4px'>Análise</div>", unsafe_allow_html=True)
@@ -15055,6 +15056,406 @@ if _is_active("etiquetas_lote"):
             st.session_state.pop('lote_conf', None)
             st.session_state.pop('lote_cache', None)
             st.rerun()
+
+
+# ==========================================
+# GERAR ETIQUETAS POR LOTE — um Excel com coluna LOTE -> um Word por lote
+# Usa _gerar_lote_etiquetas (o MESMO motor da aba Gerar etiquetas), uma vez por lote.
+# ==========================================
+
+if _is_active("gerar_lote"):
+    st.title("🗂️ Gerar Etiquetas por Lote")
+    st.caption(
+        "Suba UM Excel com todas as etiquetas e uma coluna **LOTE**. O sistema gera um Word por lote, "
+        "com o nome do lote, contendo só as etiquetas daquele lote. Usa o mesmo motor da aba "
+        "Gerar Etiquetas (selo, código de barras, textos). O registro vem sempre do Excel."
+    )
+
+    _GL_TIPOS = {"padrao": "Padrão", "pilha": "C/ Pilha", "maquiagem": "Maquiagem", "massa": "Massa de Modelar"}
+    _GL_TIPO_POR_ROTULO = {v: k for k, v in _GL_TIPOS.items()}
+    _GL_SELO_POR_ROTULO = {v: k for k, v in _VARIANTES_SELO_VALIDAS.items()}
+
+    def _gl_remover_desenhos(_b):
+        """Tira desenhos/fotos do .xlsx (algumas fotos colam e quebram o openpyxl)."""
+        import zipfile as _zf, re as _r, io as _io
+        try:
+            with _zf.ZipFile(_io.BytesIO(_b)) as _zin:
+                if not any(n.startswith("xl/drawings/") for n in _zin.namelist()):
+                    return _b
+                _out = _io.BytesIO()
+                with _zf.ZipFile(_out, "w", _zf.ZIP_DEFLATED) as _zout:
+                    for _it in _zin.infolist():
+                        _n = _it.filename
+                        if _n.startswith("xl/drawings/") or _n.startswith("xl/media/"):
+                            continue
+                        _d = _zin.read(_n)
+                        if _n.startswith("xl/worksheets/sheet") and _n.endswith(".xml"):
+                            _d = _r.sub(rb'<drawing[^>]*/>', b'', _d)
+                        elif _n.startswith("xl/worksheets/_rels/") and _n.endswith(".rels"):
+                            _d = _r.sub(rb'<Relationship[^>]*Type="[^"]*?/drawing"[^>]*/>', b'', _d)
+                        elif _n == "[Content_Types].xml":
+                            _d = _r.sub(rb'<Override[^>]*PartName="/xl/drawings/[^"]*"[^>]*/>', b'', _d)
+                            _d = _r.sub(rb'<Override[^>]*PartName="/xl/media/[^"]*"[^>]*/>', b'', _d)
+                        _zout.writestr(_it, _d)
+                return _out.getvalue()
+        except Exception:
+            return _b
+
+    def _gl_ler_excel(_file_bytes, _nome):
+        """Lê o Packing List e devolve (itens, erro). Cada item traz também o 'lote'."""
+        import tempfile as _tmp, os as _os, glob as _glob, shutil as _sh, io as _io
+        from openpyxl import load_workbook as _lwb
+        _dir = _tmp.mkdtemp(prefix="gl_xls_")
+        try:
+            _path = _os.path.join(_dir, re.sub(r'[\\/:*?"<>|]', '_', _nome))
+            with open(_path, "wb") as _f:
+                _f.write(_file_bytes)
+            if _nome.lower().endswith(".xls"):
+                try:
+                    _run_com_prazo([_localizar_soffice(), "--headless", "--convert-to", "xlsx", "--outdir", _dir, _path,
+                                    f"-env:UserInstallation={_montar_uri_perfil(_os.path.join(_dir, 'lo'))}"], 120)
+                except Exception:
+                    pass
+                _x = _glob.glob(_os.path.join(_dir, "*.xlsx"))
+                if _x:
+                    _path = _x[0]
+            try:
+                _wb = _lwb(_path, data_only=True)
+            except Exception:
+                with open(_path, "rb") as _f:
+                    _wb = _lwb(_io.BytesIO(_gl_remover_desenhos(_f.read())), data_only=True)
+            _ws = _wb.active
+            _CORES = ("00CCFF", "00B0F0")
+            _linhas = list(_ws.iter_rows(min_row=1, max_row=min(30, _ws.max_row)))
+            _azul_com_ref, _azul_qualquer, _ref_texto = None, None, None
+            for _i, _lin in enumerate(_linhas):
+                _tem_ref = any("REFERENCIA" in str(c.value).upper() for c in _lin if c.value)
+                _azul = any(
+                    cor in str(getattr(getattr(c.fill, "fgColor", None), "rgb", "") or "").upper()
+                    for c in _lin for cor in _CORES
+                )
+                if _azul and _tem_ref:
+                    _azul_com_ref = _i
+                elif _azul and _azul_qualquer is None:
+                    _azul_qualquer = _i
+                if _tem_ref and _ref_texto is None:
+                    _ref_texto = _i
+            _idx = _azul_com_ref if _azul_com_ref is not None else (_ref_texto if _ref_texto is not None else _azul_qualquer)
+            if _idx is None:
+                return None, "Não encontrei o cabeçalho (coluna REFERENCIA) nas primeiras 30 linhas."
+            _rows = list(_ws.iter_rows(values_only=True))
+            _hdr = [str(h).strip().upper() if h else "" for h in _rows[_idx]]
+
+            def _ci(_nome_col, _exato=False):
+                if _exato:
+                    for _j, _h in enumerate(_hdr):
+                        if _h == _nome_col:
+                            return _j
+                for _j, _h in enumerate(_hdr):
+                    if _nome_col in _h:
+                        return _j
+                return None
+
+            _cols = {k: _ci(k) for k in ['REFERENCIA', 'MARCA', 'CÓDIGO DE BARRAS', 'NOME', 'FABRICA', 'FAMILIA',
+                                          'REGISTRO', 'QTD', 'CORDA']}
+            _cols['LOTE'] = _ci('LOTE', _exato=True)
+            if _cols['REFERENCIA'] is None:
+                return None, "Não encontrei a coluna REFERENCIA."
+            if _cols['LOTE'] is None:
+                return None, "Não encontrei a coluna **LOTE** no cabeçalho do Excel."
+
+            def _txt(_v):
+                if _v is None:
+                    return ""
+                if isinstance(_v, float) and _v.is_integer():
+                    return str(int(_v))
+                return str(_v).strip()
+
+            _itens = []
+            for _r in _rows[_idx + 1:]:
+                _ref = _r[_cols['REFERENCIA']] if _cols['REFERENCIA'] < len(_r) else None
+                if not _ref or str(_ref).strip().upper() in ("REFERENCIA", ""):
+                    continue
+
+                def _g(_c):
+                    _j = _cols.get(_c)
+                    return _txt(_r[_j]) if _j is not None and _j < len(_r) else ""
+
+                _itens.append({
+                    'referencia_full': _g('REFERENCIA'), 'marca': _g('MARCA'),
+                    'codigo_barras': _g('CÓDIGO DE BARRAS'), 'nome': _g('NOME'),
+                    'fabrica': _g('FABRICA'), 'familia': _g('FAMILIA'), 'registro': _g('REGISTRO'),
+                    'qtd': _g('QTD'), 'corda': _g('CORDA').upper() in ('X', 'S', 'SIM', '1', 'TRUE', 'Y', 'YES'),
+                    'lote': _g('LOTE'),
+                })
+            return _itens, None
+        finally:
+            _sh.rmtree(_dir, ignore_errors=True)
+
+    def _gl_titulos_padrao(_item, _tipo, _df_textos):
+        """Mesma regra de textos padrão da aba Gerar etiquetas (ATENÇÃO/INDICAÇÃO/ADVERTÊNCIA...)."""
+        _nome_up = str(_item.get('nome', '')).upper()
+        _is18 = bool(re.search(r'\+\s*18\s*M[EÊ]S', _nome_up))
+        _sem_rest = ('SEM RESTRI' in _nome_up) and not detectar_restritivo_do_nome(_item.get('nome', ''))
+        _pilha = detectar_tem_pilha_do_nome(_item.get('nome', ''))
+        _out = {}
+        for _cat in CATEGORIAS_POR_TIPO_ETIQUETA.get(_tipo, []):
+            if _df_textos.empty:
+                continue
+            _op = _df_textos[(_df_textos['tipo'] == _tipo) & (_df_textos['categoria'] == _cat)]
+            _titulos = list(_op['titulo'])
+            if not _titulos:
+                continue
+            if _cat == 'ATENÇÃO' and (_is18 or _sem_rest) and not _pilha:
+                continue  # em branco
+            _escolhido = _titulos[0]
+            if _cat == 'ATENÇÃO' and (_is18 or _sem_rest) and _pilha:
+                for _, _lin in _op.iterrows():
+                    _c = str(_lin.get('conteudo', '')).upper()
+                    if 'MENOR' not in _c and 'PARTE' not in _c:
+                        _escolhido = _lin['titulo']
+                        break
+            elif _cat == 'ADVERTÊNCIA' and _tipo == 'padrao':
+                _kw = ('PATINETE', 'PATINETA', 'BIKE', 'BICICLETA', 'BICICLET', 'SKATE', 'SKBOARD',
+                       'TROTINETE', 'HOVERBOARD', 'MONOCICLO')
+                if not any(k in _nome_up for k in _kw):
+                    continue
+            _out[_cat] = _escolhido
+        return _out
+
+    def _gl_nome_arquivo(_lote, _usados):
+        _base = re.sub(r'[\\/:*?"<>|\s]+', '_', _lote).strip('_') or "SEM_LOTE"
+        _nome, _n = _base, 2
+        while _nome.lower() in _usados:
+            _nome = f"{_base}_{_n}"
+            _n += 1
+        _usados.add(_nome.lower())
+        return f"{_nome}.docx"
+
+    _clientes_gl = listar_clientes_etiqueta()
+    if _clientes_gl.empty:
+        st.warning("Nenhum cliente cadastrado. Cadastre um cliente na aba '👤 Clientes' (em Gerar Etiquetas) antes de gerar.")
+    else:
+        with st.container(border=True):
+            st.markdown("##### 1️⃣ Dados gerais")
+            _g1, _g2, _g3 = st.columns(3)
+            _gl_cliente = _g1.selectbox("Cliente (importador)", _clientes_gl["apelido"].tolist(), key="gl_cliente")
+            _gl_origem = _g2.text_input("Origem", value="CHINA", key="gl_origem")
+            _gl_tem_sol = _g3.radio("Tem solicitante?", ["Não", "Sim"], horizontal=True, key="gl_tem_solic")
+            _gl_sol_cnpj = ""
+            if _gl_tem_sol == "Sim":
+                _gl_sol_cnpj = st.text_input("CNPJ do solicitante", key="gl_solic_cnpj")
+            _gl_data_fab = st.text_input("Data de Fabricação (a mesma para todos os lotes)", value="",
+                                         placeholder="Ex: Julho/2026", key="gl_data_fab")
+
+        with st.container(border=True):
+            st.markdown("##### 2️⃣ Excel com a coluna LOTE")
+            _gl_excel = st.file_uploader("Enviar Excel do Packing List", type=["xls", "xlsx"], key="gl_excel")
+
+        if _gl_excel is not None:
+            _gl_sig = (_gl_excel.name, _gl_excel.size)
+            _gl_cache = st.session_state.get('gl_itens_cache')
+            if not _gl_cache or _gl_cache['sig'] != _gl_sig:
+                _gl_excel.seek(0)
+                _its, _err = _gl_ler_excel(_gl_excel.read(), _gl_excel.name)
+                _gl_cache = {'sig': _gl_sig, 'itens': _its, 'erro': _err}
+                st.session_state['gl_itens_cache'] = _gl_cache
+            _gl_itens, _gl_erro = _gl_cache['itens'], _gl_cache['erro']
+
+            if _gl_erro:
+                st.error(f"❌ {_gl_erro}")
+            elif not _gl_itens:
+                st.error("Não encontrei nenhum item no Excel.")
+            else:
+                _grupos = {}
+                for _i, _it in enumerate(_gl_itens):
+                    _grupos.setdefault(_it['lote'], []).append(_i)
+                _usados_nomes = set()
+                _nomes_por_lote = {_l: _gl_nome_arquivo(_l, _usados_nomes) for _l in _grupos}
+                st.success(f"✅ {len(_gl_itens)} itens em **{len(_grupos)} lote(s)**.")
+                if "" in _grupos:
+                    st.warning(f"⚠️ {len(_grupos[''])} item(ns) estão sem lote no Excel — vão para o arquivo "
+                               f"**{_nomes_por_lote['']}** com o campo Lote vazio.")
+                import pandas as _pd_gl
+                st.dataframe(
+                    _pd_gl.DataFrame([{"Lote": _l or "(sem lote)", "Etiquetas": len(_ix), "Arquivo": _nomes_por_lote[_l]}
+                                      for _l, _ix in _grupos.items()]),
+                    use_container_width=True, hide_index=True)
+
+                with st.container(border=True):
+                    st.markdown("##### 3️⃣ Configuração das etiquetas")
+                    st.caption("Já vem preenchido com o mesmo padrão automático da aba Gerar etiquetas "
+                               "(tipo pelo nome, idade do nome, peças pela quantidade, textos padrão). "
+                               "Edite na tabela só o que precisar.")
+                    _gl_selo_pad = st.selectbox("Selo padrão para todos", list(_VARIANTES_SELO_VALIDAS.values()),
+                                                key="gl_selo_padrao")
+                    _linhas = []
+                    for _it in _gl_itens:
+                        _ref_c, _ = separar_referencia_nome(_it['referencia_full'])
+                        _det = detectar_idade_do_nome(_it['nome'])
+                        try:
+                            _pc = max(1, int(float(_it['qtd']))) if _it['qtd'] else 1
+                        except (ValueError, TypeError):
+                            _pc = 1
+                        _linhas.append({
+                            "Lote": _it['lote'] or "(sem lote)",
+                            "Referência": _ref_c,
+                            "Tipo": _GL_TIPOS["pilha" if detectar_tem_pilha_do_nome(_it['nome']) else "padrao"],
+                            "Selo": _gl_selo_pad,
+                            "Peças": _pc,
+                            "Idade": int(_det['numero']) if _det else 3,
+                            "Unidade": (_det['unidade'] if _det else "ANOS"),
+                        })
+                    _gl_editado = st.data_editor(
+                        _pd_gl.DataFrame(_linhas),
+                        key=f"gl_editor_{_gl_sig[0]}_{_gl_sig[1]}_{_gl_selo_pad}",
+                        hide_index=True, use_container_width=True, num_rows="fixed",
+                        disabled=["Lote", "Referência"],
+                        column_config={
+                            "Tipo": st.column_config.SelectboxColumn("Tipo", options=list(_GL_TIPOS.values()), required=True),
+                            "Selo": st.column_config.SelectboxColumn("Selo", options=list(_VARIANTES_SELO_VALIDAS.values()), required=True),
+                            "Peças": st.column_config.NumberColumn("Peças", min_value=1, step=1, required=True),
+                            "Idade": st.column_config.NumberColumn("Idade (nº)", min_value=0, step=1, required=True),
+                            "Unidade": st.column_config.SelectboxColumn("Unidade", options=["ANOS", "MESES"], required=True),
+                        })
+
+                    # Converte os selos em segundo plano enquanto você confere a tabela
+                    try:
+                        _pares_bg = [(_gl_itens[_k], _GL_SELO_POR_ROTULO.get(_gl_editado.iloc[_k]["Selo"], "amarelo"))
+                                     for _k in range(len(_gl_itens))]
+                        _chv_bg = _chaves_selos(_pares_bg)
+                        _sig_bg = hash(tuple(_chv_bg))
+                        if st.session_state.get('_gl_selos_bg_sig') != _sig_bg:
+                            st.session_state['_gl_selos_bg_sig'] = _sig_bg
+                            _, _faltam_bg = _selos_prontos_e_faltantes(_chv_bg)
+                            _agendar_selos(_faltam_bg, _localizar_soffice())
+                    except Exception:
+                        pass
+
+                with st.container(border=True):
+                    st.markdown("##### 4️⃣ Gerar")
+                    if st.button(f"🏭 Gerar {len(_grupos)} Word(s) — um por lote", type="primary", key="gl_btn_gerar"):
+                        _cli_gl = buscar_cliente_etiqueta(_gl_cliente)
+                        if not _cli_gl:
+                            st.error("Cliente não encontrado.")
+                        else:
+                            import threading as _th_gl, time as _time_gl, traceback as _tb_gl
+                            _chorao_gl, _ = buscar_asset_generico("chorao")
+                            _pilha_gl, _ = buscar_asset_generico("pilha")
+                            _chorao18_gl, _ = buscar_asset_generico("chorao18")
+                            _df_txt_gl = listar_textos_etiqueta()
+
+                            _cfgs_por_lote = {}
+                            for _l, _ix in _grupos.items():
+                                _cfgs = []
+                                for _k in _ix:
+                                    _lin = _gl_editado.iloc[_k]
+                                    _tipo_k = _GL_TIPO_POR_ROTULO.get(_lin["Tipo"], "padrao")
+                                    _cfgs.append({
+                                        'item': _gl_itens[_k], 'tipo': _tipo_k,
+                                        'variante': _GL_SELO_POR_ROTULO.get(_lin["Selo"], "amarelo"),
+                                        'pecas': int(_lin["Peças"]), 'idade_num': int(_lin["Idade"]),
+                                        'idade_uni': _lin["Unidade"],
+                                        'titulos_texto': _gl_titulos_padrao(_gl_itens[_k], _tipo_k, _df_txt_gl),
+                                        'pilha_pos_h': 1.767, 'pilha_pos_v': 0.172,
+                                        'pilha_largura_cm': 1.0, 'pilha_altura_cm': 0.95,
+                                        'logo_ativo': False, 'logo_png': None,
+                                        'logo_pos_h': 0.5, 'logo_pos_v': 5.0,
+                                        'logo_largura_cm': 2.0, 'logo_altura_cm': 1.0,
+                                        'larg_col_cm': 11.48 / 2, 'altura_linha_cm': 5.74,
+                                    })
+                                _cfgs_por_lote[_l] = _cfgs
+
+                            _est = {'frac': 0.0, 'texto': 'Preparando...', 'saidas': [], 'erro': None}
+                            _barra_gl = st.progress(0.0, text="Preparando...")
+                            _n_lotes = len(_cfgs_por_lote)
+
+                            def _rodar_gl(_e=_est):
+                                try:
+                                    for _gi, (_l, _cfgs) in enumerate(_cfgs_por_lote.items()):
+                                        def _pg(_f, _t, _gi=_gi, _l=_l):
+                                            _e['frac'] = (_gi + _f) / _n_lotes
+                                            _e['texto'] = f"Lote {_l or '(sem lote)'} ({_gi + 1}/{_n_lotes}): {_t}"
+                                        try:
+                                            _res = _gerar_lote_etiquetas(
+                                                _cfgs, _cli_gl, _gl_origem, _gl_sol_cnpj, _gl_data_fab, _l, "",
+                                                chorao_png_bytes=_chorao_gl, pilha_png_bytes=_pilha_gl,
+                                                chorao18_png_bytes=_chorao18_gl, progresso=_pg)
+                                            _e['saidas'].append({'lote': _l, 'nome': _nomes_por_lote[_l], 'n': len(_cfgs),
+                                                                 'docx': _res.get('docx'), 'avisos': _res.get('avisos', []),
+                                                                 'erro': None})
+                                        except Exception:
+                                            _log_geracao("ERRO no lote " + str(_l) + ":\n" + _tb_gl.format_exc())
+                                            _e['saidas'].append({'lote': _l, 'nome': _nomes_por_lote[_l], 'n': len(_cfgs),
+                                                                 'docx': None, 'avisos': [],
+                                                                 'erro': _tb_gl.format_exc().strip().splitlines()[-1]})
+                                except Exception:
+                                    _e['erro'] = _tb_gl.format_exc()
+
+                            _th_ger_gl = _th_gl.Thread(target=_rodar_gl, daemon=True)
+                            try:
+                                from streamlit.runtime.scriptrunner import add_script_run_ctx as _asrc_gl
+                                _asrc_gl(_th_ger_gl)
+                            except Exception:
+                                pass
+                            _t0_gl = _time_gl.time()
+                            _th_ger_gl.start()
+                            while _th_ger_gl.is_alive() and (_time_gl.time() - _t0_gl) < 3600:
+                                _barra_gl.progress(min(1.0, max(0.0, _est['frac'])),
+                                                   text=f"{_est['texto']}  ({int(_time_gl.time() - _t0_gl)}s)")
+                                _time_gl.sleep(0.3)
+                            _barra_gl.empty()
+                            if _th_ger_gl.is_alive():
+                                st.error(f"⏱️ A geração passou de 1 hora e foi interrompida em: **{_est['texto']}**. "
+                                         f"Me envie o arquivo `log_geracao.txt` (pasta do sistema).")
+                            elif _est['erro']:
+                                st.error("Erro ao gerar:")
+                                st.code(_est['erro'])
+                            else:
+                                st.session_state['gl_resultado'] = {
+                                    'arquivos': _est['saidas'], 'tempo': _time_gl.time() - _t0_gl,
+                                    'excel': _gl_excel.name,
+                                }
+
+        _gl_res = st.session_state.get('gl_resultado')
+        if _gl_res:
+            st.divider()
+            _arqs = _gl_res['arquivos']
+            _ok_arqs = [a for a in _arqs if a.get('docx')]
+            _m1, _m2, _m3 = st.columns(3)
+            _m1.metric("Lotes gerados", f"{len(_ok_arqs)} de {len(_arqs)}")
+            _m2.metric("Etiquetas", sum(a['n'] for a in _ok_arqs))
+            _m3.metric("Avisos", sum(len(a['avisos']) for a in _ok_arqs))
+            st.caption(f"⏱️ {_gl_res.get('tempo', 0):.0f}s · Excel: {_gl_res.get('excel', '')}")
+            for _a in _arqs:
+                if not _a.get('docx'):
+                    st.error(f"❌ Lote **{_a['lote'] or '(sem lote)'}** não foi gerado: {_a.get('erro')}")
+            if _ok_arqs:
+                import zipfile as _zf_gl
+                from io import BytesIO as _Bio_gl
+                _bz = _Bio_gl()
+                with _zf_gl.ZipFile(_bz, "w", _zf_gl.ZIP_DEFLATED) as _zz:
+                    for _a in _ok_arqs:
+                        _zz.writestr(_a['nome'], _a['docx'])
+                st.download_button(f"⬇️ Baixar todos os Words ({len(_ok_arqs)}) — ZIP", _bz.getvalue(),
+                                   "etiquetas_por_lote.zip", "application/zip", key="gl_dl_zip", type="primary")
+                st.markdown("**Ou baixe um lote por vez:**")
+                _cols_dl = st.columns(3)
+                for _k, _a in enumerate(_ok_arqs):
+                    _cols_dl[_k % 3].download_button(
+                        f"⬇️ {_a['nome']} ({_a['n']} etiq.)", _a['docx'], _a['nome'],
+                        "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+                        key=f"gl_dl_{_k}")
+                _com_avisos = [a for a in _ok_arqs if a['avisos']]
+                if _com_avisos:
+                    with st.expander(f"⚠️ Avisos ({sum(len(a['avisos']) for a in _com_avisos)}) em {len(_com_avisos)} lote(s)"):
+                        for _a in _com_avisos:
+                            st.markdown(f"**{_a['lote'] or '(sem lote)'}**")
+                            for _av in _a['avisos'][:30]:
+                                st.caption(_av)
+            if st.button("🗑️ Limpar resultado", key="gl_btn_limpar"):
+                st.session_state.pop('gl_resultado', None)
+                st.rerun()
 
 
 # ==========================================
