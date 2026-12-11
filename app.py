@@ -9248,6 +9248,7 @@ _nav_btn("Cobertura",       "cobertura",    "📊")
 _nav_btn("Correção Códigos","correcao",     "🔧")
 _nav_btn("Qualidade Desc.", "qualidade_desc", "🔎")
 _nav_btn("Etiquetas",       "etiquetas",    "🏷️")
+_nav_btn("Etiquetas em Lote", "etiquetas_lote", "🗂️")
 
 st.sidebar.markdown("<div style='color:rgba(255,255,255,0.35);font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:0 4px;margin:8px 0 4px'>Ajuda</div>", unsafe_allow_html=True)
 _nav_btn("Funcionalidades", "funcionalidades", "📘")
@@ -13007,26 +13008,14 @@ if _is_active("qualidade_desc"):
 # ABA CONFERÊNCIA DE ETIQUETAS
 # ==========================================
 
-if _is_active("etiquetas"):
-    st.title("🏷️ Conferência de Etiquetas")
-    st.caption("Confere automaticamente se as etiquetas do Word batem com os dados do Excel ORDER LIST.")
-
-    col_et1, col_et2 = st.columns(2)
-    with col_et1:
-        excel_etiqueta = st.file_uploader(
-            "📊 Excel ORDER LIST",
-            type=["xlsx", "xls"],
-            key="excel_order_list"
-        )
-    with col_et2:
-        word_etiqueta = st.file_uploader(
-            "📄 Word com etiquetas",
-            type=["docx"],
-            key="word_etiquetas"
-        )
-
-    if excel_etiqueta and word_etiqueta:
-        debug_manual = st.checkbox("🐛 Modo debug (mostrar detalhes técnicos de extração)", key="debug_etiquetas")
+if _is_active("etiquetas") or _is_active("etiquetas_lote"):
+    def _conferencia_core(excel_etiqueta, word_etiqueta, debug_manual, modo_lote=False,
+                          itens_excel_pre=None, gerar_corrigido=False):
+        """Conferência de UM Word contra o Excel — usada pela aba Etiquetas e pela aba Etiquetas em Lote.
+        modo_lote=True: não desenha a tela de resultados, devolve um dict com os resultados.
+        excel_etiqueta pode ser um arquivo ou uma lista de arquivos."""
+        import hashlib as _hl_k
+        _ksuf = _hl_k.md5(str(getattr(word_etiqueta, "name", "")).encode()).hexdigest()[:8] if modo_lote else ""
         try:
             import re as _re
             try:
@@ -13630,7 +13619,7 @@ if _is_active("etiquetas"):
                         _texto_log.encode("utf-8"),
                         "log_conferencia_etiquetas.txt",
                         "text/plain",
-                        key="download_log_conferencia"
+                        key="download_log_conferencia" + (f"_{_ksuf}" if _ksuf else "")
                     )
 
             # ---- OTIMIZAÇÃO 2: cache de OCR por conteúdo de imagem ----
@@ -14239,8 +14228,16 @@ if _is_active("etiquetas"):
 
             # ---- Carregar dados ----
             with st.spinner("Processando arquivos..."):
-                excel_etiqueta.seek(0)
-                itens_excel = _parse_excel_order(excel_etiqueta)
+                if itens_excel_pre:
+                    itens_excel = itens_excel_pre
+                elif isinstance(excel_etiqueta, (list, tuple)):
+                    itens_excel = {}
+                    for _fx in excel_etiqueta:
+                        _fx.seek(0)
+                        itens_excel.update(_parse_excel_order(_fx))
+                else:
+                    excel_etiqueta.seek(0)
+                    itens_excel = _parse_excel_order(excel_etiqueta)
 
                 word_etiqueta.seek(0)
                 doc_word = _Document(word_etiqueta)
@@ -14626,6 +14623,27 @@ if _is_active("etiquetas"):
                     'duplicada': ref_etiq in _refs_duplicadas,
                 })
 
+            if modo_lote:
+                _docx_corrigido = None
+                if gerar_corrigido and any(
+                    any(('Data de fabricação' in e and 'esperado=' in e) or 'Registro divergente' in e
+                        or 'Indicativo:' in e or 'Restritivo:' in e for e in r.get('erros', []))
+                    for r in resultados
+                ):
+                    try:
+                        _docx_corrigido, _ = _gerar_word_corrigido(
+                            _docx_bytes_global, resultados, etiquetas_word, itens_excel
+                        )
+                    except Exception:
+                        _docx_corrigido = None
+                return {
+                    'resultados': resultados,
+                    'etiquetas_word': etiquetas_word,
+                    'itens_excel': itens_excel,
+                    'refs_duplicadas': _refs_duplicadas,
+                    'docx_corrigido': _docx_corrigido,
+                }
+
             # ---- Exibir resultados ----
             total_ok = sum(1 for r in resultados if r['status'] == '✅')
             total_err = sum(1 for r in resultados if r['status'] == '❌')
@@ -14727,6 +14745,296 @@ if _is_active("etiquetas"):
             st.error(f"Erro ao processar: {e}")
             import traceback
             st.code(traceback.format_exc())
+            if modo_lote:
+                return {'erro': f"{type(e).__name__}: {e}", 'trace': traceback.format_exc()}
+
+
+if _is_active("etiquetas"):
+    st.title("🏷️ Conferência de Etiquetas")
+    st.caption("Confere automaticamente se as etiquetas do Word batem com os dados do Excel ORDER LIST.")
+
+    col_et1, col_et2 = st.columns(2)
+    with col_et1:
+        excel_etiqueta = st.file_uploader(
+            "📊 Excel ORDER LIST",
+            type=["xlsx", "xls"],
+            key="excel_order_list"
+        )
+    with col_et2:
+        word_etiqueta = st.file_uploader(
+            "📄 Word com etiquetas",
+            type=["docx"],
+            key="word_etiquetas"
+        )
+
+    if excel_etiqueta and word_etiqueta:
+        debug_manual = st.checkbox("🐛 Modo debug (mostrar detalhes técnicos de extração)", key="debug_etiquetas")
+        _conferencia_core(excel_etiqueta, word_etiqueta, debug_manual)
+
+
+# ==========================================
+# ABA CONFERÊNCIA DE ETIQUETAS EM LOTE (vários Word de uma vez)
+# Usa _conferencia_core — o MESMO código da conferência normal — uma vez por arquivo.
+# ==========================================
+
+if _is_active("etiquetas_lote"):
+    st.title("🏷️ Conferência de Etiquetas em Lote")
+    st.caption(
+        "Confere vários Word (um por lote) de uma vez contra o(s) Excel ORDER LIST. "
+        "Usa exatamente as mesmas regras da aba **Etiquetas** (marca, idade, chorão, pilha, "
+        "código de barras, registro, ortografia, data, quantidade)."
+    )
+
+    _lt_c1, _lt_c2 = st.columns(2)
+    with _lt_c1:
+        _lt_excels = st.file_uploader(
+            "📊 Excel ORDER LIST (um ou mais)", type=["xlsx", "xls"],
+            accept_multiple_files=True, key="lote_excels"
+        )
+    with _lt_c2:
+        _lt_words = st.file_uploader(
+            "📄 Word com etiquetas (vários arquivos — um por lote)", type=["docx"],
+            accept_multiple_files=True, key="lote_words"
+        )
+    _lt_corr = st.checkbox(
+        "📥 Gerar também o Word corrigido de cada arquivo (só quando houver erro corrigível)",
+        key="lote_gerar_corrigido"
+    )
+
+    _lt_sig = (
+        tuple((f.name, f.size) for f in (_lt_excels or [])),
+        tuple((f.name, f.size) for f in (_lt_words or [])),
+        bool(_lt_corr),
+    )
+
+    def _lt_detectar_lote(_etiquetas):
+        _achados = []
+        for _e in _etiquetas:
+            _m = re.search(r'LOTE\s*[:：]\s*([A-Za-z0-9][A-Za-z0-9\-_/]*)', _e.get('texto_completo', '') or '', re.IGNORECASE)
+            _lote_txt = _m.group(1).rstrip('/-_') if _m else ''
+            if _lote_txt and _lote_txt not in _achados:
+                _achados.append(_lote_txt)
+        return _achados
+
+    if _lt_excels and _lt_words:
+        if st.button(f"▶ Conferir {len(_lt_words)} arquivo(s)", type="primary", key="lote_btn_conferir"):
+            import time as _time_lt
+            _lt_arquivos = []
+            _lt_itens_cache = None
+            _lt_cache = st.session_state.setdefault('lote_cache', {})
+            _lt_sig_excel = tuple((f.name, f.size) for f in _lt_excels) + (bool(_lt_corr),)
+            _lt_barra = st.progress(0.0, text="Preparando...")
+            _lt_t0 = _time_lt.time()
+            for _i, _wf in enumerate(_lt_words):
+                _lt_barra.progress(_i / len(_lt_words),
+                                   text=f"Conferindo {_i + 1} de {len(_lt_words)}: {_wf.name}")
+                _t_ini = _time_lt.time()
+                _ck = (_lt_sig_excel, _wf.name, _wf.size)
+                if _ck in _lt_cache and not _lt_cache[_ck].get('erro'):
+                    _ret = _lt_cache[_ck]
+                    _lt_itens_cache = _ret.get('itens_excel') or _lt_itens_cache
+                    _lt_arquivos.append(_ret)
+                    st.caption(f"♻️ {_wf.name} — já conferido antes (resultado reaproveitado)")
+                    st.session_state['lote_conf'] = {'sig': _lt_sig, 'arquivos': list(_lt_arquivos), 'parcial': True,
+                                                     'tempo_total': _time_lt.time() - _lt_t0}
+                    continue
+                with st.status(f"{_wf.name}", expanded=False) as _lt_st:
+                    try:
+                        _ret = _conferencia_core(
+                            list(_lt_excels), _wf, False, modo_lote=True,
+                            itens_excel_pre=_lt_itens_cache, gerar_corrigido=bool(_lt_corr)
+                        )
+                    except Exception as _exc:
+                        import traceback as _tb_lt
+                        _ret = {'erro': f"{type(_exc).__name__}: {_exc}", 'trace': _tb_lt.format_exc()}
+                    if not _ret:
+                        _ret = {'erro': "A conferência não devolveu resultado."}
+                    if _ret.get('erro'):
+                        _lt_st.update(label=f"❌ {_wf.name} — erro", state="error")
+                    else:
+                        _lt_itens_cache = _ret.get('itens_excel') or _lt_itens_cache
+                        _rs = _ret['resultados']
+                        _lt_st.update(
+                            label=f"{_wf.name} — {len(_rs)} etiquetas | ✅ {sum(1 for r in _rs if r['status'] == '✅')} "
+                                  f"| ⚠️ {sum(1 for r in _rs if r['status'] == '⚠️')} "
+                                  f"| ❌ {sum(1 for r in _rs if r['status'] == '❌')}",
+                            state="complete")
+                _ret['nome'] = _wf.name
+                _ret['tempo'] = _time_lt.time() - _t_ini
+                _ret['lotes'] = _lt_detectar_lote(_ret.get('etiquetas_word', [])) if not _ret.get('erro') else []
+                _lt_arquivos.append(_ret)
+                if not _ret.get('erro'):
+                    _lt_cache[_ck] = _ret
+                st.session_state['lote_conf'] = {'sig': _lt_sig, 'arquivos': list(_lt_arquivos), 'parcial': True,
+                                                 'tempo_total': _time_lt.time() - _lt_t0}
+            _lt_barra.progress(1.0, text="Concluído")
+            st.session_state['lote_conf'] = {'sig': _lt_sig, 'arquivos': _lt_arquivos, 'parcial': False,
+                                             'tempo_total': _time_lt.time() - _lt_t0}
+            _lt_barra.empty()
+
+    _lt_estado = st.session_state.get('lote_conf')
+    if _lt_estado:
+        if _lt_estado['sig'] != _lt_sig:
+            st.warning("⚠️ Os arquivos enviados mudaram desde a última conferência. Os resultados abaixo são da conferência anterior — "
+                       "clique em **Conferir** para refazer.")
+        if _lt_estado.get('parcial'):
+            st.warning("⚠️ Conferência interrompida antes de terminar todos os arquivos — resultados parciais.")
+
+        _lt_arqs = _lt_estado['arquivos']
+        _lt_ok_arqs = [a for a in _lt_arqs if not a.get('erro')]
+        _lt_todos = [r for a in _lt_ok_arqs for r in a['resultados']]
+        _lt_n_ok = sum(1 for r in _lt_todos if r['status'] == '✅')
+        _lt_n_av = sum(1 for r in _lt_todos if r['status'] == '⚠️')
+        _lt_n_er = sum(1 for r in _lt_todos if r['status'] == '❌')
+
+        st.divider()
+        _m1, _m2, _m3, _m4, _m5 = st.columns(5)
+        _m1.metric("Arquivos", len(_lt_arqs))
+        _m2.metric("Etiquetas conferidas", len(_lt_todos))
+        _m3.metric("✅ OK", _lt_n_ok)
+        _m4.metric("⚠️ Confira manualmente", _lt_n_av)
+        _m5.metric("❌ Com problemas", _lt_n_er)
+        st.caption(f"⏱️ Tempo total: {_lt_estado.get('tempo_total', 0):.0f}s")
+
+        for _a in _lt_arqs:
+            if _a.get('erro'):
+                st.error(f"❌ **{_a['nome']}** — não consegui conferir: {_a['erro']}")
+
+        # ---- Resumo por arquivo ----
+        import pandas as _pd_lt
+        _linhas_resumo = []
+        for _a in _lt_ok_arqs:
+            _rs = _a['resultados']
+            _linhas_resumo.append({
+                "Arquivo": _a['nome'],
+                "Lote": ", ".join(_a.get('lotes') or []) or "—",
+                "Etiquetas": len(_rs),
+                "✅ OK": sum(1 for r in _rs if r['status'] == '✅'),
+                "⚠️ Conferir": sum(1 for r in _rs if r['status'] == '⚠️'),
+                "❌ Problemas": sum(1 for r in _rs if r['status'] == '❌'),
+                "🔁 Duplicadas": len(_a.get('refs_duplicadas') or {}),
+                "Situação": "✅ Tudo OK" if _rs and all(r['status'] == '✅' for r in _rs)
+                            else ("❌ Tem problemas" if any(r['status'] == '❌' for r in _rs) else "⚠️ Conferir"),
+                "Tempo (s)": round(_a.get('tempo', 0)),
+            })
+        if _linhas_resumo:
+            st.markdown("#### 📋 Resumo por arquivo / lote")
+            st.dataframe(_pd_lt.DataFrame(_linhas_resumo), use_container_width=True, hide_index=True)
+
+        # ---- Verificações entre arquivos ----
+        _refs_por_arquivo = {}
+        for _a in _lt_ok_arqs:
+            for _e in _a.get('etiquetas_word', []):
+                _rf = _e.get('referencia', '')
+                if _rf:
+                    _refs_por_arquivo.setdefault(_rf, []).append(_a['nome'])
+        _em_varios = {rf: sorted(set(ns)) for rf, ns in _refs_por_arquivo.items() if len(set(ns)) > 1}
+        if _em_varios:
+            with st.expander(f"🔁 {len(_em_varios)} referência(s) aparecem em mais de um arquivo", expanded=False):
+                for _rf, _ns_arq in _em_varios.items():
+                    st.caption(f"• `{_rf}` — {', '.join(_ns_arq)}")
+
+        _itens_ref = {}
+        for _a in _lt_ok_arqs:
+            if _a.get('itens_excel'):
+                _itens_ref = _a['itens_excel']
+                break
+        if _itens_ref and not _lt_estado.get('parcial'):
+            _refs_etq = list(_refs_por_arquivo.keys())
+            _sem_etiqueta = [
+                rx for rx in _itens_ref
+                if not any(rx.upper() == re_.upper() or re_.upper() in rx.upper() or rx.upper() in re_.upper()
+                           for re_ in _refs_etq)
+            ]
+            if _sem_etiqueta:
+                with st.expander(f"📭 {len(_sem_etiqueta)} item(ns) do Excel sem etiqueta em nenhum arquivo", expanded=False):
+                    for _rx in _sem_etiqueta:
+                        st.caption(f"• {_rx[:100]}")
+
+        # ---- Relatório em Excel + Words corrigidos ----
+        _linhas_det = []
+        for _a in _lt_ok_arqs:
+            for _r in _a['resultados']:
+                _linhas_det.append({
+                    "Arquivo": _a['nome'],
+                    "Lote": ", ".join(_a.get('lotes') or []) or "—",
+                    "Referência": _r['ref'],
+                    "Status": _r['status'],
+                    "Duplicada": "sim" if _r.get('duplicada') else "",
+                    "Erros": " | ".join(_r.get('erros', [])),
+                    "Avisos": " | ".join(_r.get('avisos', [])),
+                    "Código de barras (Excel)": (_r.get('prova_real') or {}).get('cod_barras_excel', ''),
+                    "Código de barras (etiqueta)": (_r.get('prova_real') or {}).get('cod_barras_etiqueta', ''),
+                    "Registro (Excel)": (_r.get('prova_real') or {}).get('registro_excel', ''),
+                    "Registro (etiqueta)": (_r.get('prova_real') or {}).get('registro_etiqueta', ''),
+                })
+        _dl1, _dl2 = st.columns(2)
+        if _linhas_det:
+            from io import BytesIO as _Bio_lt
+            _buf_x = _Bio_lt()
+            with _pd_lt.ExcelWriter(_buf_x, engine="openpyxl") as _xw:
+                _pd_lt.DataFrame(_linhas_resumo).to_excel(_xw, sheet_name="Resumo", index=False)
+                _pd_lt.DataFrame(_linhas_det).to_excel(_xw, sheet_name="Detalhes", index=False)
+                _so_prob = [l for l in _linhas_det if l["Status"] != "✅"]
+                _pd_lt.DataFrame(_so_prob).to_excel(_xw, sheet_name="Só problemas", index=False)
+            _dl1.download_button("⬇️ Baixar relatório (Excel)", _buf_x.getvalue(), "conferencia_em_lote.xlsx",
+                                 "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+                                 key="lote_dl_relatorio")
+        _corrigidos = [(a['nome'], a['docx_corrigido']) for a in _lt_ok_arqs if a.get('docx_corrigido')]
+        if _corrigidos:
+            import zipfile as _zf_lt
+            from io import BytesIO as _Bio_lt2
+            _buf_z = _Bio_lt2()
+            with _zf_lt.ZipFile(_buf_z, "w", _zf_lt.ZIP_DEFLATED) as _zz:
+                for _nm, _bt in _corrigidos:
+                    _zz.writestr(re.sub(r'\.docx$', '', _nm, flags=re.IGNORECASE) + "_corrigido.docx", _bt)
+            _dl2.download_button(f"⬇️ Baixar {len(_corrigidos)} Word(s) corrigido(s) (.zip)", _buf_z.getvalue(),
+                                 "etiquetas_corrigidas.zip", "application/zip", key="lote_dl_corrigidos")
+
+        # ---- Detalhe de um arquivo por vez (evita carregar centenas de painéis) ----
+        if _lt_ok_arqs:
+            st.divider()
+            st.markdown("#### 🔎 Detalhes")
+            _dc1, _dc2 = st.columns([2, 1])
+            _nomes_arq = [a['nome'] for a in _lt_ok_arqs]
+            _sel_arq = _dc1.selectbox("Arquivo", _nomes_arq, key="lote_sel_arquivo")
+            _filtro_lt = _dc2.radio("Mostrar:", ["Apenas com erro", "Todas", "Apenas OK"], horizontal=True, key="lote_filtro")
+            _arq_sel = next(a for a in _lt_ok_arqs if a['nome'] == _sel_arq)
+            if _arq_sel.get('refs_duplicadas'):
+                st.error(f"🔁 {len(_arq_sel['refs_duplicadas'])} referência(s) duplicada(s) neste arquivo: "
+                         + ", ".join(f"`{k}` ({v}×)" for k, v in _arq_sel['refs_duplicadas'].items()))
+            for _r in _arq_sel['resultados']:
+                if _filtro_lt == "Apenas com erro" and _r['status'] == '✅':
+                    continue
+                if _filtro_lt == "Apenas OK" and _r['status'] != '✅':
+                    continue
+                _dup_b = "  🔁 DUPLICADA" if _r.get('duplicada') else ""
+                with st.expander(f"{_r['status']} {_r['ref'][:70]}{_dup_b}"):
+                    for _e in _r['erros']:
+                        st.error(f"❌ {_e}")
+                    for _av in _r.get('avisos', []):
+                        st.warning(_av)
+                    for _o in _r['ok']:
+                        st.success(_o)
+                    _pr = _r.get('prova_real')
+                    if _pr:
+                        st.markdown("**🔍 Prova real (conferência manual)**")
+                        _p1, _p2 = st.columns(2)
+                        with _p1:
+                            st.caption("Código de barras — Excel")
+                            st.code(_pr['cod_barras_excel'])
+                            st.caption("Registro — Excel")
+                            st.code(_pr['registro_excel'])
+                        with _p2:
+                            st.caption("Código de barras — Etiqueta")
+                            st.code(_pr['cod_barras_etiqueta'])
+                            st.caption("Registro — Etiqueta")
+                            st.code(_pr['registro_etiqueta'])
+
+        if st.button("🗑️ Limpar resultados", key="lote_btn_limpar"):
+            st.session_state.pop('lote_conf', None)
+            st.session_state.pop('lote_cache', None)
+            st.rerun()
 
 
 # ==========================================
