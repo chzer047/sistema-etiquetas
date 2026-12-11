@@ -15159,6 +15159,7 @@ if _is_active("gerar_lote"):
             _cols = {k: _ci(k) for k in ['REFERENCIA', 'MARCA', 'CÓDIGO DE BARRAS', 'NOME', 'FABRICA', 'FAMILIA',
                                           'REGISTRO', 'QTD', 'CORDA']}
             _cols['LOTE'] = _ci('LOTE', _exato=True)
+            _cols['SELO'] = _ci('SELO', _exato=True)
             if _cols['REFERENCIA'] is None:
                 return None, "Não encontrei a coluna REFERENCIA."
             if _cols['LOTE'] is None:
@@ -15186,8 +15187,11 @@ if _is_active("gerar_lote"):
                     'codigo_barras': _g('CÓDIGO DE BARRAS'), 'nome': _g('NOME'),
                     'fabrica': _g('FABRICA'), 'familia': _g('FAMILIA'), 'registro': _g('REGISTRO'),
                     'qtd': _g('QTD'), 'corda': _g('CORDA').upper() in ('X', 'S', 'SIM', '1', 'TRUE', 'Y', 'YES'),
-                    'lote': _g('LOTE'),
+                    'lote': _g('LOTE'), 'selo_txt': _g('SELO'),
                 })
+            if _cols['SELO'] is not None:
+                for _it in _itens:
+                    _it['_tem_coluna_selo'] = True
             return _itens, None
         finally:
             _sh.rmtree(_dir, ignore_errors=True)
@@ -15222,6 +15226,23 @@ if _is_active("gerar_lote"):
                     continue
             _out[_cat] = _escolhido
         return _out
+
+    def _gl_selo_de_texto(_txt):
+        """Texto da coluna do Excel -> chave do selo (amarelo/pb/compacto_cor/compacto_pb) ou None."""
+        import unicodedata as _ud
+        _t = _ud.normalize("NFKD", str(_txt or "")).encode("ascii", "ignore").decode().lower()
+        _t = re.sub(r'[^a-z0-9]+', ' ', _t).strip()
+        if not _t:
+            return None
+        _compacto = 'compact' in _t
+        _pb = bool(re.search(r'\b(preto|pb|p b|bw|branco|mono|monocromatico)\b', _t))
+        if _compacto:
+            return "compacto_pb" if _pb else "compacto_cor"
+        if _pb:
+            return "pb"
+        if 'amarel' in _t or 'colorid' in _t or _t in ('cor', 'colorido'):
+            return "amarelo"
+        return None
 
     def _gl_nome_arquivo(_lote, _usados):
         _base = re.sub(r'[\\/:*?"<>|\s]+', '_', _lote).strip('_') or "SEM_LOTE"
@@ -15287,8 +15308,11 @@ if _is_active("gerar_lote"):
                     st.caption("Já vem preenchido com o mesmo padrão automático da aba Gerar etiquetas "
                                "(tipo pelo nome, idade do nome, peças pela quantidade, textos padrão). "
                                "Edite na tabela só o que precisar.")
-                    _gl_selo_pad = st.selectbox("Selo padrão para todos", list(_VARIANTES_SELO_VALIDAS.values()),
-                                                key="gl_selo_padrao")
+                    _gl_selo_pad = st.selectbox("Selo padrão (usado quando o Excel não informa o selo)",
+                                                list(_VARIANTES_SELO_VALIDAS.values()), key="gl_selo_padrao")
+                    _tem_col_selo = any(_it.get('_tem_coluna_selo') for _it in _gl_itens)
+                    _selo_sem_leitura = []
+                    _selo_do_excel = 0
                     _linhas = []
                     for _it in _gl_itens:
                         _ref_c, _ = separar_referencia_nome(_it['referencia_full'])
@@ -15297,15 +15321,39 @@ if _is_active("gerar_lote"):
                             _pc = max(1, int(float(_it['qtd']))) if _it['qtd'] else 1
                         except (ValueError, TypeError):
                             _pc = 1
+                        _selo_key = _gl_selo_de_texto(_it.get('selo_txt'))
+                        if _selo_key:
+                            _selo_rotulo = _VARIANTES_SELO_VALIDAS[_selo_key]
+                            _selo_do_excel += 1
+                        else:
+                            _selo_rotulo = _gl_selo_pad
+                            if _tem_col_selo:
+                                _selo_sem_leitura.append((_ref_c, _it.get('selo_txt') or ""))
                         _linhas.append({
                             "Lote": _it['lote'] or "(sem lote)",
                             "Referência": _ref_c,
                             "Tipo": _GL_TIPOS["pilha" if detectar_tem_pilha_do_nome(_it['nome']) else "padrao"],
-                            "Selo": _gl_selo_pad,
+                            "Selo": _selo_rotulo,
                             "Peças": _pc,
                             "Idade": int(_det['numero']) if _det else 3,
                             "Unidade": (_det['unidade'] if _det else "ANOS"),
                         })
+                    if _tem_col_selo:
+                        st.info(f"🎯 Selo lido da coluna **SELO** do Excel em {_selo_do_excel} de {len(_gl_itens)} etiqueta(s).")
+                        if _selo_sem_leitura:
+                            _vazios = [r for r, t in _selo_sem_leitura if not t]
+                            _estranhos = [(r, t) for r, t in _selo_sem_leitura if t]
+                            if _estranhos:
+                                st.warning("⚠️ Selo não reconhecido (usei o selo padrão): "
+                                           + "; ".join(f"{r} → \"{t}\"" for r, t in _estranhos[:15])
+                                           + (" …" if len(_estranhos) > 15 else "")
+                                           + ". Escreva: amarelo, preto e branco, compacto colorido ou compacto preto e branco.")
+                            if _vazios:
+                                st.warning(f"⚠️ {len(_vazios)} etiqueta(s) estão com o selo em branco no Excel (usei o selo padrão): "
+                                           + ", ".join(_vazios[:15]) + (" …" if len(_vazios) > 15 else ""))
+                    else:
+                        st.caption("ℹ️ Dica: adicione ao Excel uma coluna chamada **SELO** (amarelo / preto e branco / "
+                                   "compacto colorido / compacto preto e branco) para o sistema escolher o selo de cada etiqueta.")
                     _gl_editado = st.data_editor(
                         _pd_gl.DataFrame(_linhas),
                         key=f"gl_editor_{_gl_sig[0]}_{_gl_sig[1]}_{_gl_selo_pad}",
