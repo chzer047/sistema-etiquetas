@@ -14908,7 +14908,7 @@ if _is_active("etiquetas_lote"):
             _rs = _a['resultados']
             _linhas_resumo.append({
                 "Arquivo": _a['nome'],
-                "Lote": ", ".join(_a.get('lotes') or []) or "—",
+                "Lote impresso": ", ".join(_a.get('lotes') or []) or "—",
                 "Etiquetas": len(_rs),
                 "✅ OK": sum(1 for r in _rs if r['status'] == '✅'),
                 "⚠️ Conferir": sum(1 for r in _rs if r['status'] == '⚠️'),
@@ -14958,7 +14958,7 @@ if _is_active("etiquetas_lote"):
             for _r in _a['resultados']:
                 _linhas_det.append({
                     "Arquivo": _a['nome'],
-                    "Lote": ", ".join(_a.get('lotes') or []) or "—",
+                    "Lote impresso": ", ".join(_a.get('lotes') or []) or "—",
                     "Referência": _r['ref'],
                     "Status": _r['status'],
                     "Duplicada": "sim" if _r.get('duplicada') else "",
@@ -15022,7 +15022,7 @@ if _is_active("etiquetas_lote"):
                         continue
                     _mostrados += 1
                     _dup_b = "  🔁 DUPLICADA" if _r.get('duplicada') else ""
-                    _origem_b = f"  — {_arq_sel['nome']}" + (f" (lote {_lote_txt})" if _lote_txt else "") if _sel_arq == _TODOS_ARQ else ""
+                    _origem_b = f"  — {_arq_sel['nome']}" + (f" (lote impresso {_lote_txt})" if _lote_txt else "") if _sel_arq == _TODOS_ARQ else ""
                     with st.expander(f"{_r['status']} {_r['ref'][:70]}{_dup_b}{_origem_b}"):
                         for _e in _r['erros']:
                             st.error(f"❌ {_e}")
@@ -15066,9 +15066,10 @@ if _is_active("etiquetas_lote"):
 if _is_active("gerar_lote"):
     st.title("🗂️ Gerar Etiquetas por Lote")
     st.caption(
-        "Suba UM Excel com todas as etiquetas e uma coluna **LOTE**. O sistema gera um Word por lote, "
-        "com o nome do lote, contendo só as etiquetas daquele lote. Usa o mesmo motor da aba "
-        "Gerar Etiquetas (selo, código de barras, textos). O registro vem sempre do Excel."
+        "Suba UM Excel com todas as etiquetas e uma coluna **LOTE**. O sistema gera um Word para cada valor "
+        "dessa coluna, com esse nome, contendo só as etiquetas dele. A coluna LOTE só separa os arquivos — "
+        "o campo **Lote:** impresso na etiqueta é a data (ex: 202607), informado abaixo. "
+        "Usa o mesmo motor da aba Gerar Etiquetas. O registro vem sempre do Excel."
     )
 
     _GL_TIPOS = {"padrao": "Padrão", "pilha": "C/ Pilha", "maquiagem": "Maquiagem", "massa": "Massa de Modelar"}
@@ -15266,11 +15267,34 @@ if _is_active("gerar_lote"):
             _gl_sol_cnpj = ""
             if _gl_tem_sol == "Sim":
                 _gl_sol_cnpj = st.text_input("CNPJ do solicitante", key="gl_solic_cnpj")
-            _gl_data_fab = st.text_input("Data de Fabricação (a mesma para todos os lotes)", value="",
-                                         placeholder="Ex: Julho/2026", key="gl_data_fab")
+            _gd1, _gd2 = st.columns(2)
+            _gl_data_fab = _gd1.text_input("Data de Fabricação (a mesma para todos os arquivos)", value="",
+                                           placeholder="Ex: Julho/2026", key="gl_data_fab")
+            _gl_lote_digitado = _gd2.text_input(
+                "Lote impresso na etiqueta (a data, ex: 202607)", value="", placeholder="Ex: 202607", key="gl_lote_etiqueta",
+                help="É o campo 'Lote:' que aparece na etiqueta. Não tem relação com a coluna LOTE do Excel, "
+                     "que só separa as etiquetas por arquivo. Se deixar em branco, uso o ano+mês da Data de Fabricação.")
+            _MESES_GL = {'janeiro': 1, 'fevereiro': 2, 'marco': 3, 'abril': 4, 'maio': 5, 'junho': 6, 'julho': 7,
+                         'agosto': 8, 'setembro': 9, 'outubro': 10, 'novembro': 11, 'dezembro': 12}
+            _gl_lote_etiq = (_gl_lote_digitado or "").strip()
+            if not _gl_lote_etiq and _gl_data_fab.strip():
+                import unicodedata as _ud_gl
+                _df_n = _ud_gl.normalize("NFKD", _gl_data_fab).encode("ascii", "ignore").decode().lower()
+                _m_ano = re.search(r'(20\d{2})', _df_n)
+                _m_mes = next((n for k, n in _MESES_GL.items() if k in _df_n), None)
+                if _m_mes is None:
+                    _m_num = re.search(r'\b(0?[1-9]|1[0-2])\b\s*[/\-]', _df_n)
+                    _m_mes = int(_m_num.group(1)) if _m_num else None
+                if _m_ano and _m_mes:
+                    _gl_lote_etiq = f"{_m_ano.group(1)}{_m_mes:02d}"
+            if _gl_lote_etiq:
+                st.caption(f"🏷️ O campo **Lote:** das etiquetas vai sair como **{_gl_lote_etiq}** "
+                           f"({'digitado' if _gl_lote_digitado.strip() else 'calculado da data de fabricação'}).")
+            else:
+                st.caption("⚠️ Informe a Data de Fabricação ou o Lote impresso — senão o campo Lote da etiqueta sai vazio.")
 
         with st.container(border=True):
-            st.markdown("##### 2️⃣ Excel com a coluna LOTE")
+            st.markdown("##### 2️⃣ Excel com a coluna LOTE (separa os arquivos)")
             _gl_excel = st.file_uploader("Enviar Excel do Packing List", type=["xls", "xlsx"], key="gl_excel")
 
         if _gl_excel is not None:
@@ -15296,10 +15320,10 @@ if _is_active("gerar_lote"):
                 st.success(f"✅ {len(_gl_itens)} itens em **{len(_grupos)} lote(s)**.")
                 if "" in _grupos:
                     st.warning(f"⚠️ {len(_grupos[''])} item(ns) estão sem lote no Excel — vão para o arquivo "
-                               f"**{_nomes_por_lote['']}** com o campo Lote vazio.")
+                               f"**{_nomes_por_lote['']}**.")
                 import pandas as _pd_gl
                 st.dataframe(
-                    _pd_gl.DataFrame([{"Lote": _l or "(sem lote)", "Etiquetas": len(_ix), "Arquivo": _nomes_por_lote[_l]}
+                    _pd_gl.DataFrame([{"LOTE (Excel)": _l or "(sem lote)", "Etiquetas": len(_ix), "Arquivo gerado": _nomes_por_lote[_l]}
                                       for _l, _ix in _grupos.items()]),
                     use_container_width=True, hide_index=True)
 
@@ -15426,7 +15450,7 @@ if _is_active("gerar_lote"):
                                             _e['texto'] = f"Lote {_l or '(sem lote)'} ({_gi + 1}/{_n_lotes}): {_t}"
                                         try:
                                             _res = _gerar_lote_etiquetas(
-                                                _cfgs, _cli_gl, _gl_origem, _gl_sol_cnpj, _gl_data_fab, _l, "",
+                                                _cfgs, _cli_gl, _gl_origem, _gl_sol_cnpj, _gl_data_fab, _gl_lote_etiq, "",
                                                 chorao_png_bytes=_chorao_gl, pilha_png_bytes=_pilha_gl,
                                                 chorao18_png_bytes=_chorao18_gl, progresso=_pg)
                                             _e['saidas'].append({'lote': _l, 'nome': _nomes_por_lote[_l], 'n': len(_cfgs),
