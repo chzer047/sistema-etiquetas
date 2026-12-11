@@ -4748,13 +4748,74 @@ def selo_docx_para_png(selo_docx_bytes, soffice_path, coletar_erro=None):
     return _selo_docx_para_png_metodo_antigo(selo_docx_bytes, soffice_path, coletar_erro=coletar_erro)
 
 
+_FONTES_MEDIDA = {}
+
+
+def _fonte_medida(negrito=False):
+    """Fonte com as mesmas métricas da Arial (Arial no Windows, Liberation Sans no Linux) para medir texto."""
+    chave = bool(negrito)
+    if chave in _FONTES_MEDIDA:
+        return _FONTES_MEDIDA[chave]
+    import os as _o
+    from PIL import ImageFont as _IF
+    cands = (["C:\\Windows\\Fonts\\arialbd.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Bold.ttf"]
+             if negrito else
+             ["C:\\Windows\\Fonts\\arial.ttf", "/usr/share/fonts/truetype/liberation/LiberationSans-Regular.ttf"])
+    fonte = None
+    for c in cands:
+        if _o.path.exists(c):
+            try:
+                fonte = _IF.truetype(c, 100)
+                break
+            except Exception:
+                pass
+    _FONTES_MEDIDA[chave] = fonte
+    return fonte
+
+
+def _largura_texto_cm(texto, tam_pt, negrito=False):
+    f = _fonte_medida(negrito)
+    if f is None:
+        return None
+    return f.getlength(texto) / 100.0 * tam_pt / 28.35
+
+
+def _contar_linhas(texto, tam_pt, largura_cm, negrito=False, prefixo_tam=None, largura_inicio_cm=None, linhas_inicio=0):
+    """Quantas linhas o texto ocupa numa largura (quebra por palavra, como o Word). None se não souber medir.
+    prefixo_tam: a 1ª palavra (ex: 'ATENÇÃO:') sai em negrito nesse tamanho.
+    largura_inicio_cm/linhas_inicio: as primeiras linhas são mais estreitas (imagem flutuante ao lado)."""
+    palavras = re.sub(r'\*\*', '', str(texto)).split()
+    if not palavras:
+        return 1
+    esp = _largura_texto_cm(" ", tam_pt, negrito)
+    if esp is None:
+        return None
+    linhas, atual = 1, 0.0
+    for i, w in enumerate(palavras):
+        if i == 0 and prefixo_tam:
+            lw = _largura_texto_cm(w, prefixo_tam, True)
+        else:
+            lw = _largura_texto_cm(w, tam_pt, negrito)
+        lim = largura_inicio_cm if (largura_inicio_cm and linhas <= linhas_inicio) else largura_cm
+        if atual == 0:
+            atual = lw
+        elif atual + esp + lw <= lim:
+            atual += esp + lw
+        else:
+            linhas += 1
+            atual = lw
+    return linhas
+
+
 def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, pilha_png=None, variante_selo=None,
                             pilha_pos_h_cm=1.767, pilha_pos_v_cm=0.172,
                             pilha_largura_cm=1.0, pilha_altura_cm=0.95,
                             logo_png=None, logo_pos_h_cm=0.5, logo_pos_v_cm=1.0,
                             logo_largura_cm=2.0, logo_altura_cm=1.0,
-                            larg_col_cm=5.74, altura_linha_cm=None):
+                            larg_col_cm=5.74, altura_linha_cm=None, ajuste_harmonico=True):
     """Monta uma etiqueta (tabela 2 colunas) dentro do documento `doc`.
+    ajuste_harmonico: quando a coluna direita tem pouco texto, distribui a folga em respiros entre os
+    blocos e num código de barras um pouco maior (sem aumentar a altura da etiqueta).
     Medidas extraídas do padrão real da empresa:
     - Fonte Arial 7pt (corpo), 8,5pt (prefixo ATENÇÃO/INDICAÇÃO/ADVERTÊNCIA e rodapé), 8pt (referência/nome)
     - Etiqueta 11.48cm de largura total (2 colunas de ~5.74cm)
@@ -5123,16 +5184,63 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
     _cell_ref_barras = cell_esq if _bloco_na_esquerda else cell_dir
     _alinhamento_ref_barras = _ALIGN.CENTER  # sempre centralizado, independente da coluna
 
+    # ---- Ajuste harmônico: com pouco texto na direita sobra vazio embaixo. Estima a altura
+    # ocupada (Arial 7/8/8,5pt) e reparte a folga em respiros + código de barras maior. Nunca passa da
+    # altura da linha (não faz a etiqueta crescer); com a coluna cheia a folga é ~0 e nada muda.
+    _gap_ref_cm = 0.0
+    _gap_barras_cm = 0.0
+    _alt_barras_final = ALT_BARRAS
+    if ajuste_harmonico and barcode_png and not _bloco_na_esquerda:
+        _LARG_TXT = LARG_COL - 0.38  # largura útil da célula (margens de 0,19 cm)
+
+        def _n_lin(_t, _cpl, _tam=TAM_CORPO, _neg=False, _pref=None, _lini=None, _nini=0):
+            _m = _contar_linhas(_t, _tam, _LARG_TXT, _neg, _pref, _lini, _nini)
+            if _m is not None:
+                return _m
+            return max(1, -(-len(re.sub(r'\*\*', '', str(_t))) // _cpl))  # sem fonte: média de caracteres
+
+        _h_dir = 0.0
+        for _ib, _bl in enumerate(dados['textos_direita']):
+            _com_chorao = (_ib == 0 and chorao_png)
+            _nl = _n_lin(_bl, 36, TAM_CORPO, False, TAM_PREFIXO,
+                         (_LARG_TXT - 1.0) if _com_chorao else None, 3)
+            _h_dir += 0.345 + (_nl - 1) * 0.284 + 0.035
+        _h_dir += (0.106 + _n_lin(f"{dados['referencia']} - {dados['nome_curto']}", 30, TAM_REF, True) * 0.325
+                   + 0.284 + 0.07 + ALT_BARRAS)
+
+        _lin_esq = []
+        if dados.get('solicitante_razao'):
+            _lin_esq += ["Solicitante da certificação:", dados['solicitante_razao'],
+                         f"{dados.get('solicitante_endereco', '')} / CNPJ: {dados.get('solicitante_cnpj', '')}"]
+            if dados.get('solicitante_sac'):
+                _lin_esq.append(f"SAC: {dados['solicitante_sac']}")
+        elif dados.get('solicitante_cnpj'):
+            _lin_esq += ["Solicitante da certificação:", f"CNPJ: {dados['solicitante_cnpj']}"]
+        _lin_esq += [f"Importador: {dados['importador_razao']}", dados['importador_endereco'],
+                     f"CNPJ: {dados['importador_cnpj']} / Origem: {dados['origem']}",
+                     f"Quantidade: {dados['quantidade']}",
+                     f"Data de Fabricação: {dados['data_fabricacao']} / Lote: {dados['lote']}",
+                     "Data de validade: Indeterminado", f"SAC: {dados['sac']}"]
+        _h_esq = (ALT_SELO if selo_png else 0.3) + sum(_n_lin(_t, 43) for _t in _lin_esq) * 0.284 + 0.12
+        _altura_base = altura_linha_cm or 5.74
+        # a linha nunca é menor que altura_linha_cm; da altura extra da esquerda uso só metade (margem de segurança)
+        _orcamento = _altura_base + 0.5 * max(0.0, _h_esq - _altura_base) - 0.10
+        _folga = _orcamento - _h_dir
+        if _folga > 0.6:  # só quando a coluna está realmente vazia; etiqueta já cheia não muda
+            _gap_ref_cm = min(0.40, _folga * 0.25)
+            _gap_barras_cm = min(0.40, _folga * 0.25)
+            _alt_barras_final = ALT_BARRAS + min(0.75, max(0.0, _folga - _gap_ref_cm - _gap_barras_cm))
+
     pref = _cell_ref_barras.add_paragraph()
     pref.alignment = _alinhamento_ref_barras
-    pref.paragraph_format.space_before = _Pt(3)
+    pref.paragraph_format.space_before = _Pt(3 + _gap_ref_cm * 28.35)
     pref.paragraph_format.space_after = _Pt(0)
     rref = pref.add_run(f"{dados['referencia']} - {dados['nome_curto']}")
     _fmt(rref, TAM_REF, bold=True)
 
     pmarca = _cell_ref_barras.add_paragraph()
     pmarca.alignment = _alinhamento_ref_barras
-    pmarca.paragraph_format.space_after = _Pt(2)
+    pmarca.paragraph_format.space_after = _Pt(2 + _gap_barras_cm * 28.35)
     rmarca = pmarca.add_run(f"MARCA: {dados['marca']}")
     _fmt(rmarca, TAM_CORPO)
 
@@ -5140,7 +5248,7 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
         pbar = _cell_ref_barras.add_paragraph()
         pbar.alignment = _alinhamento_ref_barras
         pbar.paragraph_format.space_after = _Pt(0)
-        pbar.add_run().add_picture(_Bio(barcode_png), width=_Cm(LARG_BARRAS), height=_Cm(ALT_BARRAS))
+        pbar.add_run().add_picture(_Bio(barcode_png), width=_Cm(LARG_BARRAS), height=_Cm(_alt_barras_final))
 
     # ---- RODAPÉ ----
     cell_rod = tabela.cell(1, 0).merge(tabela.cell(1, 1))
