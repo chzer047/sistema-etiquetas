@@ -4748,6 +4748,9 @@ def selo_docx_para_png(selo_docx_bytes, soffice_path, coletar_erro=None):
     return _selo_docx_para_png_metodo_antigo(selo_docx_bytes, soffice_path, coletar_erro=coletar_erro)
 
 
+_TEXTO_CONTA_E_ORDEM = ("Importação por conta e ordem de terceiros, conforme determina a instrução normativa "
+                        "(SFR) Nº 1.861 de 27 de dezembro de 2018.")
+
 _FONTES_MEDIDA = {}
 
 
@@ -5104,6 +5107,11 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
     _adicionar_borda_superior(p_dtfab)
     add_linha(cell_esq, "Data de validade: Indeterminado")
     add_linha(cell_esq, f"SAC: {dados['sac']}")
+    if dados.get('conta_e_ordem') and dados.get('tipo') != 'pilha':
+        # Importação por conta e ordem de terceiros: aviso legal em letra menor, logo depois do SAC
+        # (na etiqueta C/ Pilha ele vai embaixo do código de barras — ver mais abaixo)
+        _p_ceo = add_linha(cell_esq, _TEXTO_CONTA_E_ORDEM, tam=6)
+        _p_ceo.paragraph_format.space_before = _Pt(2)
 
     # ---- DIREITA ----
     cell_dir = tabela.cell(0, 1)
@@ -5222,6 +5230,8 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
                      f"Data de Fabricação: {dados['data_fabricacao']} / Lote: {dados['lote']}",
                      "Data de validade: Indeterminado", f"SAC: {dados['sac']}"]
         _h_esq = (ALT_SELO if selo_png else 0.3) + sum(_n_lin(_t, 43) for _t in _lin_esq) * 0.284 + 0.12
+        if dados.get('conta_e_ordem'):
+            _h_esq += _n_lin(_TEXTO_CONTA_E_ORDEM, 52, 6) * 0.243 + 0.07
         _altura_base = altura_linha_cm or 5.74
         # a linha nunca é menor que altura_linha_cm; da altura extra da esquerda uso só metade (margem de segurança)
         _orcamento = _altura_base + 0.5 * max(0.0, _h_esq - _altura_base) - 0.10
@@ -5244,11 +5254,16 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
     rmarca = pmarca.add_run(f"MARCA: {dados['marca']}")
     _fmt(rmarca, TAM_CORPO)
 
+    _reduz_barras = 0.8 if (_bloco_na_esquerda and dados.get('conta_e_ordem')) else 1.0  # abre espaço p/ o aviso embaixo
     if barcode_png:
         pbar = _cell_ref_barras.add_paragraph()
         pbar.alignment = _alinhamento_ref_barras
         pbar.paragraph_format.space_after = _Pt(0)
-        pbar.add_run().add_picture(_Bio(barcode_png), width=_Cm(LARG_BARRAS), height=_Cm(_alt_barras_final))
+        pbar.add_run().add_picture(_Bio(barcode_png), width=_Cm(LARG_BARRAS * _reduz_barras),
+                                   height=_Cm(_alt_barras_final * _reduz_barras))
+    if _bloco_na_esquerda and dados.get('conta_e_ordem'):
+        _p_ceo = add_linha(cell_esq, _TEXTO_CONTA_E_ORDEM, tam=6)
+        _p_ceo.paragraph_format.space_before = _Pt(2)
 
     # ---- RODAPÉ ----
     cell_rod = tabela.cell(1, 0).merge(tabela.cell(1, 1))
@@ -6437,7 +6452,7 @@ def _pre_converter_selos_em_lote(chaves, soffice, prazo=None, progresso=None):
 
 def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_fab, lote,
                           cliente_base_registro, chorao_png_bytes=None, pilha_png_bytes=None,
-                          chorao18_png_bytes=None, progresso=None):
+                          chorao18_png_bytes=None, progresso=None, conta_e_ordem=False):
     """Gera o Word com todas as etiquetas. O registro vem da BASE (tabela registros),
     buscado por fábrica+família, avisando se não bater com o Excel.
     cliente_base_registro: qual base usar pra buscar o registro (ex: 'BOLSA' ou o cliente escolhido)."""
@@ -6556,6 +6571,7 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
 
         dados = {
             'solicitante_cnpj': solicitante_cnpj or None,
+            'conta_e_ordem': bool(conta_e_ordem),
             'importador_razao': cliente['razao_social'],
             'importador_endereco': cliente['endereco'],
             'importador_cnpj': cliente['cnpj'],
@@ -6609,7 +6625,7 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
 def _gerar_lote_rotulagem(itens_config, origem, data_fab, lote,
                           cliente_base_registro, solicitante=None,
                           chorao_png_bytes=None, pilha_png_bytes=None,
-                          chorao18_png_bytes=None):
+                          chorao18_png_bytes=None, conta_e_ordem=False):
     """Gera o Word de rotulagem. Cada item em itens_config deve ter um campo 'cliente'
     com os dados do importador específico. 'solicitante' é um dict opcional com
     razao_social, cnpj, endereco, sac — aparece acima do importador na etiqueta."""
@@ -6797,6 +6813,7 @@ def _gerar_lote_rotulagem(itens_config, origem, data_fab, lote,
             'solicitante_endereco': solicitante.get('endereco') if solicitante else None,
             'solicitante_cnpj': solicitante.get('cnpj') if solicitante else None,
             'solicitante_sac': solicitante.get('sac') if solicitante else None,
+            'conta_e_ordem': bool(conta_e_ordem),
             'importador_razao': cliente['razao_social'],
             'importador_endereco': cliente['endereco'],
             'importador_cnpj': cliente['cnpj'],
@@ -15522,10 +15539,13 @@ if _is_active("gerar_lote"):
             _g1, _g2, _g3 = st.columns(3)
             _gl_cliente = _g1.selectbox("Cliente (importador)", _clientes_gl["apelido"].tolist(), key="gl_cliente")
             _gl_origem = _g2.text_input("Origem", value="CHINA", key="gl_origem")
-            _gl_tem_sol = _g3.radio("Tem solicitante?", ["Não", "Sim"], horizontal=True, key="gl_tem_solic")
+            _gl_tem_sol = _g3.radio("Tem solicitante?", ["Não", "Sim", "Conta e ordem"], horizontal=True, key="gl_tem_solic",
+                                    help="'Conta e ordem' = importação por conta e ordem de terceiros: preenche o solicitante e "
+                                         "coloca o aviso legal (IN SFR 1.861/2018) no fim da coluna esquerda da etiqueta.")
             _gl_sol_cnpj = ""
-            if _gl_tem_sol == "Sim":
+            if _gl_tem_sol in ("Sim", "Conta e ordem"):
                 _gl_sol_cnpj = st.text_input("CNPJ do solicitante", key="gl_solic_cnpj")
+            _gl_conta_ordem = (_gl_tem_sol == "Conta e ordem")
             _gd1, _gd2 = st.columns(2)
             _gl_data_fab = _gd1.text_input("Data de Fabricação (a mesma para todos os arquivos)", value="",
                                            placeholder="Ex: Julho/2026", key="gl_data_fab")
@@ -15711,7 +15731,8 @@ if _is_active("gerar_lote"):
                                             _res = _gerar_lote_etiquetas(
                                                 _cfgs, _cli_gl, _gl_origem, _gl_sol_cnpj, _gl_data_fab, _gl_lote_etiq, "",
                                                 chorao_png_bytes=_chorao_gl, pilha_png_bytes=_pilha_gl,
-                                                chorao18_png_bytes=_chorao18_gl, progresso=_pg)
+                                                chorao18_png_bytes=_chorao18_gl, progresso=_pg,
+                                                conta_e_ordem=_gl_conta_ordem)
                                             _e['saidas'].append({'lote': _l, 'nome': _nomes_por_lote[_l], 'n': len(_cfgs),
                                                                  'docx': _res.get('docx'), 'avisos': _res.get('avisos', []),
                                                                  'erro': None})
@@ -15835,10 +15856,12 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                 with colg2:
                     _origem_gerar = st.text_input("Origem", value="CHINA", placeholder="Ex: CHINA, BRASIL, ALEMANHA", key="gerar_origem")
                 with colg3:
-                    _com_solicitante = st.radio("Tem solicitante?", ["Não", "Sim"], horizontal=True, key="gerar_tem_solic")
+                    _com_solicitante = st.radio("Tem solicitante?", ["Não", "Sim", "Conta e ordem"], horizontal=True, key="gerar_tem_solic",
+                        help="'Conta e ordem' = importação por conta e ordem de terceiros: preenche o solicitante e coloca o "
+                             "aviso legal (IN SFR 1.861/2018) no fim da coluna esquerda da etiqueta.")
 
                 _solicitante_cnpj = ""
-                if _com_solicitante == "Sim":
+                if _com_solicitante in ("Sim", "Conta e ordem"):
                     _solicitante_cnpj = st.text_input("CNPJ do solicitante", key="gerar_solic_cnpj",
                         help="Aparece quando um cliente empresta o registro para outro.")
 
@@ -16244,7 +16267,8 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                             _data_fab_gerar, _lote_gerar, _cliente_base_reg,
                                             chorao_png_bytes=_chorao_bytes, pilha_png_bytes=_pilha_bytes,
                                             chorao18_png_bytes=_chorao18_bytes,
-                                            progresso=_prog)
+                                            progresso=_prog,
+                                            conta_e_ordem=(_com_solicitante == "Conta e ordem"))
                                     except Exception:
                                         _e['erro'] = _tb_g.format_exc()
                                         _log_geracao("ERRO na geração:\n" + _e['erro'])
@@ -16338,6 +16362,8 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                 with cols2:
                     _rot_solic_endereco = st.text_input("Endereço", key="rot_solic_endereco", placeholder="Ex: Rua X, 123 – Cidade – SC")
                     _rot_solic_sac = st.text_input("SAC (opcional)", key="rot_solic_sac", placeholder="Ex: 0800 000 0000")
+                _rot_conta_ordem = st.checkbox("📄 Importação por conta e ordem de terceiros (coloca o aviso legal IN SFR 1.861/2018 na etiqueta)",
+                                               key="rot_conta_ordem")
 
             with st.container(border=True):
                 st.markdown("##### 3️⃣ Dados do lote")
@@ -16685,7 +16711,8 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                                         _rot_data_fab, _rot_lote, _rot_cliente_base_reg,
                                         solicitante=_rot_solic_data,
                                         chorao_png_bytes=_rot_chorao_bytes, pilha_png_bytes=_rot_pilha_bytes_gen,
-                                        chorao18_png_bytes=_rot_chorao18_bytes
+                                        chorao18_png_bytes=_rot_chorao18_bytes,
+                                        conta_e_ordem=bool(st.session_state.get('rot_conta_ordem', False))
                                     )
                                 if _rot_resultado and _rot_resultado.get('docx'):
                                     st.session_state['rot_docx_bytes'] = _rot_resultado['docx']
