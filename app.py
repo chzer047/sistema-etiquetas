@@ -14411,8 +14411,8 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
             # ---- Extrair indicativo/restritivo do NOME do Excel ----
             def _extrair_idade_nome(nome):
                 nome_upper = nome.upper()
-                ind = _re.search(r'INDICATIVO\s*\+(\d+)\s*(ANOS?|MESES?)', nome_upper)
-                rest = _re.search(r'RESTRITIVO\s*-(\d+)\s*(ANOS?|MESES?)', nome_upper)
+                ind = _re.search(r'INDICATIVO\s*:?\s*\+\s*(\d+)\s*(ANOS?|MESES?)', nome_upper)
+                rest = _re.search(r'RESTRI(?:TIVO|[ÇC][ÃA]O)\s*:?\s*[-–]\s*(\d+)\s*(ANOS?|MESES?)', nome_upper)
                 # fallback sem palavra INDICATIVO/RESTRITIVO
                 if not ind:
                     ind = _re.search(r'\+(\d+)\s*(ANOS?|MESES?)', nome_upper)
@@ -14677,7 +14677,7 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 elif ind_excel and not etiq.get('indicativo'):
                     erros.append(f"Indicativo ausente na etiqueta (nome do Excel: +{ind_excel})")
                 elif etiq.get('indicativo') and not ind_excel:
-                    avisos.append(f"⚠️ A etiqueta tem indicativo +{etiq['indicativo']}, mas o nome do Excel não traz indicativo — confira")
+                    avisos.append(f"⚠️ A etiqueta tem indicativo +{etiq['indicativo']}, mas não encontrei o indicativo no nome do Excel — confira o nome")
 
                 # 3. Restritivo
                 if etiq.get('restritivo') and rest_excel:
@@ -14690,7 +14690,7 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 elif rest_excel and not etiq.get('restritivo'):
                     erros.append(f"Restritivo ausente na etiqueta (nome do Excel: -{rest_excel})")
                 elif etiq.get('restritivo') and not rest_excel:
-                    avisos.append(f"⚠️ A etiqueta tem restritivo -{etiq['restritivo']}, mas o nome do Excel não traz restritivo — confira")
+                    avisos.append(f"⚠️ A etiqueta tem restritivo -{etiq['restritivo']}, mas não encontrei o restritivo no nome do Excel — confira o nome")
 
                 # 4. Imagem chorão (obrigatória com restritivo -3 anos / -36 meses / -18 meses)
                 _precisa_chorao = bool(rest_excel and _norm_idade(rest_excel) in ((3, 'ANO'), (36, 'MES'), (18, 'MES')))
@@ -14700,7 +14700,15 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                     else:
                         erros.append(f"Imagem chorão ausente (produto -{rest_excel.lower()})")
                 elif etiq.get('tem_chorao'):
-                    avisos.append("⚠️ A etiqueta tem imagem de chorão, mas o restritivo do Excel não pede — confira (ex: produto com corda)")
+                    _nome_xl_up = (item_excel.get('nome', '') or '').upper()
+                    if not rest_excel and etiq.get('restritivo'):
+                        pass  # já avisado acima (não achei o restritivo no nome do Excel); evita aviso duplicado
+                    elif 'SEM RESTRI' in _nome_xl_up:
+                        avisos.append("⚠️ A etiqueta tem imagem de chorão, mas o nome do Excel diz SEM RESTRIÇÃO — confira (ex: produto com corda)")
+                    elif not rest_excel:
+                        avisos.append("⚠️ A etiqueta tem imagem de chorão, mas não encontrei o restritivo no nome do Excel — confira o nome")
+                    else:
+                        avisos.append(f"⚠️ A etiqueta tem imagem de chorão, mas o restritivo do Excel (-{rest_excel}) não pede chorão — confira")
 
                 # 5. Imagem de pilha/bateria
                 precisa_pilha = _tem_pilha_nome(item_excel.get('nome', ''))
