@@ -15314,7 +15314,10 @@ if _is_active("etiquetas_lote"):
                 st.error(f"❌ {_n_lote_pb} lote(s)/arquivo(s) com problema de {len(_linhas_por_lote)}.")
             else:
                 st.success(f"✅ Os {len(_linhas_por_lote)} lotes estão completos e cada etiqueta está no arquivo certo.")
-            st.dataframe(_pd_lt.DataFrame(_linhas_por_lote), use_container_width=True, hide_index=True)
+            _df_por_lote = _pd_lt.DataFrame(_linhas_por_lote)
+            for _col_n in ("Esperadas", "Encontradas", "Faltando", "De outro lote"):
+                _df_por_lote[_col_n] = _df_por_lote[_col_n].astype(str)
+            st.dataframe(_df_por_lote, use_container_width=True, hide_index=True)
             for _lo, _ar, _fa, _do in _detalhes_lote:
                 with st.expander(f"❌ Lote {_lo} — {_ar}", expanded=False):
                     if _fa:
