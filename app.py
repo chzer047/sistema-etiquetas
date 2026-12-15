@@ -14692,6 +14692,14 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 elif etiq.get('restritivo') and not rest_excel:
                     avisos.append(f"⚠️ A etiqueta tem restritivo -{etiq['restritivo']}, mas não encontrei o restritivo no nome do Excel — confira o nome")
 
+                # 3b. Nunca ficar calado: se o nome do Excel TEM a palavra mas não consegui ler o valor
+                # (formato novo/estranho), avisa em vez de pular a checagem em silêncio.
+                _nome_up_chk = (item_excel.get('nome', '') or '').upper()
+                if 'INDICATIVO' in _nome_up_chk and not ind_excel and not etiq.get('indicativo'):
+                    avisos.append("⚠️ Não consegui ler o INDICATIVO no nome do Excel — confira a idade manualmente")
+                if 'RESTRI' in _nome_up_chk and 'SEM RESTRI' not in _nome_up_chk and not rest_excel and not etiq.get('restritivo'):
+                    avisos.append("⚠️ Não consegui ler o RESTRITIVO no nome do Excel — confira idade e chorão manualmente")
+
                 # 4. Imagem chorão (obrigatória com restritivo -3 anos / -36 meses / -18 meses)
                 _precisa_chorao = bool(rest_excel and _norm_idade(rest_excel) in ((3, 'ANO'), (36, 'MES'), (18, 'MES')))
                 if _precisa_chorao:
