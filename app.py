@@ -13375,7 +13375,7 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         'fabrica':    col(row, "FABRICA"),
                         'familia':    col(row, "FAMILIA"),
                         'registro':   col(row, "REGISTRO"),
-                        'quantidade': col(row, "QUANTIDADE") or col(row, "PEÇAS") or col(row, "PECAS"),
+                        'quantidade': col(row, "QUANTIDADE") or col(row, "PEÇAS") or col(row, "PECAS") or col(row, "QTD"),
                     }
                 return itens
 
@@ -13970,8 +13970,17 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         break
 
                 # Marca
-                m = _re.search(r'MARCA:\s+([A-Z][A-Z ]+?)(?:\s{2,}|\s*ATENÇÃO|\s*$)', texto)
-                marca = m.group(1).strip() if m else None
+                # Lê pelo PARÁGRAFO "MARCA: ..." (a regex antiga só achava a marca se viesse colada em
+                # ATENÇÃO ou no fim do texto, e na maioria das etiquetas não achava: a checagem ficava muda)
+                marca = None
+                for _ptxt in _pn:
+                    _mm = _re.match(r'MARCA\s*:\s*(.+)$', _ptxt, _re.IGNORECASE)
+                    if _mm and _mm.group(1).strip():
+                        marca = _mm.group(1).strip()
+                        break
+                if not marca:
+                    m = _re.search(r'MARCA:\s+([A-Z][A-Z ]+?)(?:\s{2,}|\s*ATENÇÃO|\s*$)', texto)
+                    marca = m.group(1).strip() if m else None
 
                 # Lote
                 m = _re.search(r'Lote:\s*(\d{6})', texto)
@@ -14645,22 +14654,30 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         ok.append('Marca ✅')
                     else:
                         erros.append(f"Marca: etiqueta='{etiq['marca']}' | excel='{item_excel['marca']}'")
+                elif item_excel.get('marca') and not etiq.get('marca'):
+                    avisos.append(f"⚠️ Marca não lida na etiqueta (esperado: {item_excel['marca']}) — confira")
 
                 # 2. Indicativo de idade
                 ind_excel, rest_excel = _extrair_idade_nome(item_excel.get('nome', ''))
+
+                def _norm_idade(s):
+                    import re as _re2
+                    m2 = _re2.match(r'(\d+)\s*(ANOS?|MESES?)', s.upper().strip())
+                    if m2:
+                        return (int(m2.group(1)), 'MES' if 'MES' in m2.group(2) else 'ANO')
+                    return (None, None)
+
                 if etiq.get('indicativo') and ind_excel:
-                    def _norm_idade(s):
-                        import re as _re2
-                        m2 = _re2.match(r'(\d+)\s*(ANOS?|MESES?)', s.upper().strip())
-                        if m2:
-                            return (int(m2.group(1)), 'MES' if 'MES' in m2.group(2) else 'ANO')
-                        return (None, None)
                     etiq_num, etiq_unid = _norm_idade(etiq['indicativo'])
                     exc_num, exc_unid = _norm_idade(ind_excel)
                     if etiq_num is not None and etiq_num == exc_num and etiq_unid == exc_unid:
                         ok.append(f"Indicativo +{ind_excel} ✅")
                     else:
                         erros.append(f"Indicativo: etiqueta='+{etiq['indicativo']}' | nome='+{ind_excel}'")
+                elif ind_excel and not etiq.get('indicativo'):
+                    erros.append(f"Indicativo ausente na etiqueta (nome do Excel: +{ind_excel})")
+                elif etiq.get('indicativo') and not ind_excel:
+                    avisos.append(f"⚠️ A etiqueta tem indicativo +{etiq['indicativo']}, mas o nome do Excel não traz indicativo — confira")
 
                 # 3. Restritivo
                 if etiq.get('restritivo') and rest_excel:
@@ -14670,13 +14687,20 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         ok.append(f"Restritivo -{rest_excel} ✅")
                     else:
                         erros.append(f"Restritivo: etiqueta='-{etiq['restritivo']}' | nome='-{rest_excel}'")
+                elif rest_excel and not etiq.get('restritivo'):
+                    erros.append(f"Restritivo ausente na etiqueta (nome do Excel: -{rest_excel})")
+                elif etiq.get('restritivo') and not rest_excel:
+                    avisos.append(f"⚠️ A etiqueta tem restritivo -{etiq['restritivo']}, mas o nome do Excel não traz restritivo — confira")
 
-                # 4. Imagem chorão (obrigatória se tiver -3 anos)
-                if rest_excel and rest_excel.startswith('3'):
+                # 4. Imagem chorão (obrigatória com restritivo -3 anos / -36 meses / -18 meses)
+                _precisa_chorao = bool(rest_excel and _norm_idade(rest_excel) in ((3, 'ANO'), (36, 'MES'), (18, 'MES')))
+                if _precisa_chorao:
                     if etiq.get('tem_chorao'):
                         ok.append('Imagem chorão ✅')
                     else:
-                        erros.append('Imagem chorão ausente (produto -3 anos)')
+                        erros.append(f"Imagem chorão ausente (produto -{rest_excel.lower()})")
+                elif etiq.get('tem_chorao'):
+                    avisos.append("⚠️ A etiqueta tem imagem de chorão, mas o restritivo do Excel não pede — confira (ex: produto com corda)")
 
                 # 5. Imagem de pilha/bateria
                 precisa_pilha = _tem_pilha_nome(item_excel.get('nome', ''))
@@ -14692,6 +14716,8 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         avisos.append("⚠️ A ADVERTÊNCIA da etiqueta não menciona pilha/bateria — confira o texto")
                     else:
                         ok.append('ADVERTÊNCIA de pilha ✅')
+                elif etiq.get('tem_pilha') or _re.search(r'PILHAS?|BATERIAS?', etiq.get('advertencia_texto') or '', _re.IGNORECASE):
+                    avisos.append("⚠️ A etiqueta tem imagem/advertência de pilha, mas o nome do Excel não indica pilha — confira")
 
                 # 6. Código de barras
                 cod_excel = item_excel.get('codigo', '').replace(' ', '').strip()
@@ -14783,8 +14809,8 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         erros.append(
                             f"📅 Data de fabricação fora do mês vigente: etiqueta='{_data_fab}' | esperado='{_mes_vigente_txt}'"
                         )
-                # Se a etiqueta não trouxer data de fabricação, não bloqueia (não é erro,
-                # só não dá pra conferir) — fica silencioso.
+                else:
+                    avisos.append("⚠️ Data de fabricação não encontrada na etiqueta — confira")
 
                 # 10. Quantidade de peças (só verifica se o Excel tiver coluna QUANTIDADE)
                 _qtd_excel_raw = (item_excel.get('quantidade') or '').strip()
@@ -14803,6 +14829,25 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                             erros.append(
                                 f"Quantidade divergente: etiqueta='{_qtd_etiq_fmt}' | excel='{_qtd_excel_fmt}'"
                             )
+
+                # 10b. Quantidade do Excel existe mas a etiqueta não foi lida
+                if _qtd_excel_raw and _qtd_etiq is None:
+                    avisos.append(f"⚠️ Quantidade não lida na etiqueta (Excel: {_qtd_excel_raw}) — confira")
+
+                # 11. Peças no nome do produto ("C/ 72 PÇS") x Quantidade impressa na etiqueta
+                _m_pc_ex = _re.search(r'C/\s*(\d+)\s*P[ÇC]S', (item_excel.get('nome', '') or '').upper())
+                _m_pc_ref = _re.search(r'C/\s*(\d+)\s*P[ÇC]S', (ref_etiq or '').upper())
+                if _qtd_etiq is not None:
+                    for _m_pc, _onde in ((_m_pc_ex, 'nome do Excel'), (_m_pc_ref, 'nome na etiqueta')):
+                        if not _m_pc:
+                            continue
+                        _n_pc = int(_m_pc.group(1))
+                        if _n_pc != _qtd_etiq:
+                            _msg_pc = (f"Peças divergentes: Quantidade da etiqueta={_qtd_etiq} | {_onde}=C/ {_n_pc} PÇS")
+                            if _qtd_etiq > 1:
+                                erros.append(_msg_pc)
+                            elif _n_pc > 1:
+                                avisos.append("⚠️ " + _msg_pc + " — confira")
 
                 # ---- Prova real: dados brutos lado a lado para conferência manual ----
                 prova_real = {
