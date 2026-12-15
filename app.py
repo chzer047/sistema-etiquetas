@@ -13393,6 +13393,7 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         'familia':    col(row, "FAMILIA"),
                         'registro':   col(row, "REGISTRO"),
                         'quantidade': col(row, "QUANTIDADE") or col(row, "PEÇAS") or col(row, "PECAS") or col(row, "QTD"),
+                        'lote':       col(row, "LOTE"),
                     }
                 return itens
 
@@ -15228,6 +15229,105 @@ if _is_active("etiquetas_lote"):
                     for _rx in _sem_etiqueta:
                         st.caption(f"• {_rx[:100]}")
 
+        # ---- Conferência por LOTE: coluna LOTE do Excel x nome de cada arquivo Word ----
+        _linhas_por_lote = []
+        _itens_lote_ref = {}
+        for _a in _lt_ok_arqs:
+            if _a.get('itens_excel'):
+                _itens_lote_ref = _a['itens_excel']
+                break
+        _tem_col_lote = any((_it.get('lote') or '').strip() for _it in _itens_lote_ref.values())
+        if _itens_lote_ref and not _tem_col_lote:
+            st.caption("ℹ️ O Excel não tem a coluna **LOTE** preenchida — por isso não confiro se cada Word tem as etiquetas "
+                       "do seu lote. Adicione a coluna LOTE no Excel para ativar essa conferência.")
+        if _itens_lote_ref and _tem_col_lote and not _lt_estado.get('parcial'):
+            def _nz_lote(_x):
+                return re.sub(r'[^A-Z0-9]', '', str(_x or '').upper())
+
+            _lotes_excel = {}
+            _sem_lote_excel = []
+            for _rx, _it in _itens_lote_ref.items():
+                _lt_v = (_it.get('lote') or '').strip()
+                if not _lt_v:
+                    _sem_lote_excel.append(_rx)
+                    continue
+                _lotes_excel.setdefault(_nz_lote(_lt_v), (_lt_v, []))[1].append(_rx)
+
+            def _achar_ref_excel(_ref):
+                if _ref in _itens_lote_ref:
+                    return _ref
+                for _rx in _itens_lote_ref:
+                    if _ref.upper() in _rx.upper() or _rx.upper() in _ref.upper():
+                        return _rx
+                return None
+
+            _lotes_com_arquivo = set()
+            _detalhes_lote = []
+            for _a in _lt_ok_arqs:
+                _stem = re.sub(r'\.docx$', '', _a['nome'], flags=re.IGNORECASE)
+                _nstem = _nz_lote(_stem)
+                _cands = [k for k in _lotes_excel if k and (k == _nstem or k in _nstem)]
+                _chave = max(_cands, key=len) if _cands else None
+                if not _chave:
+                    _linhas_por_lote.append({"Lote": "—", "Arquivo": _a['nome'], "Esperadas": "—", "Encontradas": "—",
+                                             "Faltando": "—", "De outro lote": "—",
+                                             "Situação": "⚠️ Nome do arquivo não corresponde a nenhum lote do Excel"})
+                    continue
+                _lotes_com_arquivo.add(_chave)
+                _lote_orig, _refs_esp = _lotes_excel[_chave]
+                _esperadas = set(_refs_esp)
+                _achadas, _de_outro = set(), []
+                for _e in _a.get('etiquetas_word', []):
+                    _rf = _e.get('referencia', '')
+                    if not _rf:
+                        continue
+                    _rx = _achar_ref_excel(_rf)
+                    if _rx is None:
+                        continue  # referência fora do Excel: já aparece como erro na conferência da etiqueta
+                    if _rx in _esperadas:
+                        _achadas.add(_rx)
+                    else:
+                        _de_outro.append((_rx, (_itens_lote_ref[_rx].get('lote') or '(sem lote)')))
+                _faltando = sorted(_esperadas - _achadas)
+                _ok_lote = not _faltando and not _de_outro
+                _linhas_por_lote.append({
+                    "Lote": _lote_orig, "Arquivo": _a['nome'], "Esperadas": len(_esperadas), "Encontradas": len(_achadas),
+                    "Faltando": len(_faltando), "De outro lote": len(_de_outro),
+                    "Situação": "✅ Lote completo e certo" if _ok_lote else "❌ Lote com problema",
+                })
+                if not _ok_lote:
+                    _detalhes_lote.append((_lote_orig, _a['nome'], _faltando, _de_outro))
+
+            _lotes_sem_arquivo = [v[0] for k, v in _lotes_excel.items() if k not in _lotes_com_arquivo]
+            for _l_sem in _lotes_sem_arquivo:
+                _linhas_por_lote.append({"Lote": _l_sem, "Arquivo": "(nenhum arquivo enviado)",
+                                         "Esperadas": len(_lotes_excel[_nz_lote(_l_sem)][1]), "Encontradas": 0,
+                                         "Faltando": len(_lotes_excel[_nz_lote(_l_sem)][1]), "De outro lote": 0,
+                                         "Situação": "❌ Lote do Excel sem arquivo Word"})
+
+            st.markdown("#### 📦 Conferência por lote")
+            st.caption("Compara a coluna **LOTE** do Excel com o nome de cada Word: o arquivo precisa ter todas as etiquetas "
+                       "do seu lote e nenhuma de outro lote.")
+            _n_lote_ok = sum(1 for l in _linhas_por_lote if l["Situação"].startswith("✅"))
+            _n_lote_pb = len(_linhas_por_lote) - _n_lote_ok
+            if _n_lote_pb:
+                st.error(f"❌ {_n_lote_pb} lote(s)/arquivo(s) com problema de {len(_linhas_por_lote)}.")
+            else:
+                st.success(f"✅ Os {len(_linhas_por_lote)} lotes estão completos e cada etiqueta está no arquivo certo.")
+            st.dataframe(_pd_lt.DataFrame(_linhas_por_lote), use_container_width=True, hide_index=True)
+            for _lo, _ar, _fa, _do in _detalhes_lote:
+                with st.expander(f"❌ Lote {_lo} — {_ar}", expanded=False):
+                    if _fa:
+                        st.error(f"Faltam {len(_fa)} etiqueta(s) deste lote no arquivo:")
+                        for _x in _fa:
+                            st.caption(f"• {_x[:100]}")
+                    if _do:
+                        st.error(f"Há {len(_do)} etiqueta(s) de OUTRO lote neste arquivo:")
+                        for _x, _lx in _do:
+                            st.caption(f"• {_x[:90]} — pertence ao lote **{_lx}**")
+            if _sem_lote_excel:
+                st.warning(f"⚠️ {len(_sem_lote_excel)} item(ns) do Excel estão sem lote preenchido e não entram nessa conferência.")
+
         # ---- Relatório em Excel + Words corrigidos ----
         _linhas_det = []
         for _a in _lt_ok_arqs:
@@ -15251,6 +15351,8 @@ if _is_active("etiquetas_lote"):
             _buf_x = _Bio_lt()
             with _pd_lt.ExcelWriter(_buf_x, engine="openpyxl") as _xw:
                 _pd_lt.DataFrame(_linhas_resumo).to_excel(_xw, sheet_name="Resumo", index=False)
+                if _linhas_por_lote:
+                    _pd_lt.DataFrame(_linhas_por_lote).to_excel(_xw, sheet_name="Por lote", index=False)
                 _pd_lt.DataFrame(_linhas_det).to_excel(_xw, sheet_name="Detalhes", index=False)
                 _so_prob = [l for l in _linhas_det if l["Status"] != "✅"]
                 _pd_lt.DataFrame(_so_prob).to_excel(_xw, sheet_name="Só problemas", index=False)
