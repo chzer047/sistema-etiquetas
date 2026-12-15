@@ -13830,6 +13830,52 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 _ortografia_cache[_chave_cache] = _resultado
                 return _resultado
 
+            # ---- Identificar o ícone de chorão/pilha pelo CONTEÚDO (não pelo formato do arquivo) ----
+            def _dhash_visual(_origem):
+                from PIL import Image as _ImH
+                from io import BytesIO as _BioH
+                try:
+                    _im = _origem if hasattr(_origem, "convert") else _ImH.open(_BioH(_origem))
+                    _im = _im.convert("RGBA")
+                    _fundo = _ImH.new("RGBA", _im.size, (255, 255, 255, 255))
+                    _fundo.alpha_composite(_im)
+                    _px = list(_fundo.convert("L").resize((9, 8), _ImH.LANCZOS).getdata())
+                    return sum(1 << (i * 8 + j) for i in range(8) for j in range(8) if _px[i * 9 + j] > _px[i * 9 + j + 1])
+                except Exception:
+                    return None
+
+            _HASH_ASSETS = {}
+            _MD5_ASSETS = {}
+            for _tipo_as in ("pilha", "chorao", "chorao18"):
+                try:
+                    _b_as, _ = buscar_asset_generico(_tipo_as)
+                    if _b_as:
+                        import hashlib as _hl_as
+                        _MD5_ASSETS[_hl_as.md5(bytes(_b_as)).hexdigest()] = "chorao" if _tipo_as.startswith("chorao") else _tipo_as
+                        _h_as = _dhash_visual(_b_as)
+                        if _h_as is not None:
+                            _HASH_ASSETS[_tipo_as] = _h_as
+                except Exception:
+                    pass
+
+            def _classificar_icone(_im, _bytes=None):
+                """'pilha', 'chorao' ou None. Só reconhece quando a imagem é IDÊNTICA (mesmos bytes) ou quase
+                idêntica à cadastrada em Assets Genéricos; qualquer outra coisa devolve None e vale a regra
+                antiga por formato/tamanho. (Semelhança frouxa confundia ícones diferentes.)"""
+                if _bytes is not None and _MD5_ASSETS:
+                    import hashlib as _hl_ic
+                    _cls_md5 = _MD5_ASSETS.get(_hl_ic.md5(bytes(_bytes)).hexdigest())
+                    if _cls_md5:
+                        return _cls_md5
+                if not _HASH_ASSETS:
+                    return None
+                _h = _dhash_visual(_im)
+                if _h is None:
+                    return None
+                _dist, _cls = min((bin(_h ^ _v).count("1"), ("chorao" if _k.startswith("chorao") else _k))
+                                  for _k, _v in _HASH_ASSETS.items())
+                return _cls if _dist <= 4 else None
+
             def _parse_word_etiqueta(table, _docx_bytes_global=_docx_bytes_global):
                 # Coleta todas as células únicas da tabela (células mescladas aparecem
                 # repetidas — o set de id() evita contar duas vezes o mesmo elemento).
@@ -13904,6 +13950,24 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 # Limpeza final: tira qualquer apóstrofo/aspa residual das pontas
                 if referencia:
                     referencia = referencia.strip().strip("'\"`´").strip()
+
+                # Bloco de ADVERTÊNCIA (para conferir o aviso de pilha): parágrafo que começa com
+                # ADVERTÊNCIA e os seguintes, até a linha da referência, MARCA ou outro prefixo.
+                advertencia_texto = None
+                _pn = [_re.sub(r'\s+', ' ', p).strip() for p in _partes_texto]
+                for _pi, _ptxt in enumerate(_pn):
+                    if _re.match(r'ADVERT[ÊE]NCIA\s*[:!]', _ptxt, _re.IGNORECASE):
+                        _bloco = [_ptxt]
+                        for _q in _pn[_pi + 1:]:
+                            if not _q:
+                                continue
+                            if (referencia and _q.startswith(referencia[:20])) or _re.match(
+                                    r'(MARCA\s*:|ATEN[ÇC][ÃA]O\s*:|INDICA[ÇC][ÃA]O\s*:|CUIDADOS|COMPOSI[ÇC][ÃA]O)', _q, _re.IGNORECASE) \
+                                    or _re.match(r'[A-Z0-9][\w-]+ - [A-ZÁÉÍÓÚÃÕÇ]', _q):
+                                break
+                            _bloco.append(_q)
+                        advertencia_texto = ' '.join(_bloco)
+                        break
 
                 # Marca
                 m = _re.search(r'MARCA:\s+([A-Z][A-Z ]+?)(?:\s{2,}|\s*ATENÇÃO|\s*$)', texto)
@@ -14002,14 +14066,22 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                                     _img = _Img2.open(_Bio2(_img_bytes))
                                     w, h = _img.size
 
-                                    # Chorão: JPEG pequeno (tamanho pode variar ~77×81 a ~150×160 dependendo da resolução do arquivo)
-                                    if _ext in ('jpeg', 'jpg') and w <= 250 and h <= 250:
-                                        tem_chorao = True
-
-                                    # Bateria/pilha PNG
-                                    if _ext == 'png' and w < 200 and h < 200:
+                                    # Ícones de chorão/pilha: primeiro pelo CONTEÚDO (compara com os assets
+                                    # cadastrados); só se não reconhecer cai na regra antiga por formato/tamanho.
+                                    _classe_icone = _classificar_icone(_img, _img_bytes) if (w <= 400 and h <= 400) else None
+                                    if _classe_icone == 'pilha':
                                         tem_bateria_png = True
                                         tem_pilha = True
+                                    elif _classe_icone == 'chorao':
+                                        tem_chorao = True
+                                    else:
+                                        # Chorão: JPEG pequeno (tamanho pode variar ~77×81 a ~150×160)
+                                        if _ext in ('jpeg', 'jpg') and w <= 250 and h <= 250:
+                                            tem_chorao = True
+                                        # Bateria/pilha PNG
+                                        if _ext == 'png' and w < 200 and h < 200:
+                                            tem_bateria_png = True
+                                            tem_pilha = True
 
                                     # Código de barras PNG (gerado diretamente como PNG,
                                     # não passando por EMF/LibreOffice)
@@ -14289,7 +14361,15 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                                             _num = _bc.data.decode('utf-8').strip()
                                             if _num:
                                                 codigos_barras_lidos.append(_num)
-                                                tem_pilha = True  # EMF com barcode = imagem de pilha presente
+                                        # Ler um código de barras NÃO prova que existe imagem de pilha (isso
+                                        # fazia etiqueta sem pilha passar). Só conta se o EMF sem barras for
+                                        # reconhecido como o ícone de pilha/chorão pelos assets cadastrados.
+                                        if not _barcodes and max(_img_orig.size) <= 400:
+                                            _cls_emf = _classificar_icone(_img_orig)
+                                            if _cls_emf == 'pilha':
+                                                tem_pilha = True
+                                            elif _cls_emf == 'chorao':
+                                                tem_chorao = True
                                 except Exception as _e_emf:
                                     if _debug:
                                         st.warning(f"EMF debug [{_tgt}] erro geral: {_e_emf}")
@@ -14310,6 +14390,7 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                     'restritivo': restritivo,
                     'tem_chorao': tem_chorao,
                     'tem_pilha': tem_pilha,
+                    'advertencia_texto': advertencia_texto,
                     'codigos_barras': codigos_barras_lidos,
                     'texto_completo': texto,
                     'data_fabricacao': data_fabricacao,
@@ -14333,7 +14414,9 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 return ind_val, rest_val
 
             def _tem_pilha_nome(nome):
-                return bool(_re.search(r'PILHA|MOTOR .* PILHA|À PILHA', nome.upper()))
+                n = nome.upper()
+                return bool(_re.search(
+                    r'PILHA|(À|A|COM|POR|C/)\s+BATERIAS?\b|MECANISMO\s+BATERIA|BATERIAS?\s+(RECARREG|DE\s+L[IÍ]TIO|LI-?ION|LITHIUM)', n))
 
             # ---- Carregar dados ----
             with st.spinner("Processando arquivos..."):
@@ -14602,6 +14685,13 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         ok.append('Imagem pilha/bateria ✅')
                     else:
                         erros.append('Imagem de pilha/bateria ausente (produto com PILHA no nome)')
+                    _adv_pilha = etiq.get('advertencia_texto')
+                    if not _adv_pilha:
+                        erros.append('ADVERTÊNCIA sobre pilha/bateria ausente na etiqueta (produto com PILHA no nome)')
+                    elif not _re.search(r'PILHAS?|BATERIAS?', _adv_pilha, _re.IGNORECASE):
+                        avisos.append("⚠️ A ADVERTÊNCIA da etiqueta não menciona pilha/bateria — confira o texto")
+                    else:
+                        ok.append('ADVERTÊNCIA de pilha ✅')
 
                 # 6. Código de barras
                 cod_excel = item_excel.get('codigo', '').replace(' ', '').strip()
