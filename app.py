@@ -7201,6 +7201,65 @@ def salvar_ip_bri_familia(ce_bri, familia, ip_bri, observacao=""):
     commit_seguro()
     return True, f"IP-BRI {ip_bri} salvo para {ce_bri} / família {familia}."
 
+def _limpar_caches_ip_bri_manual():
+    for _fn in (listar_ip_bri_manuais, buscar_ip_bri_manual_familia, listar_ip_bri_pendentes_sistema5):
+        try:
+            _fn.clear()
+        except Exception:
+            pass
+
+
+def atualizar_ip_bri_manual_por_id(registro_id, novo_ip_bri, observacao=""):
+    """Edita o IP-BRI e a observação de um cadastro manual. Bloqueia IP-BRI já usado em outro vínculo."""
+    ip_bri = normalizar_ip_bri_manual(novo_ip_bri)
+    observacao = clean(observacao)
+
+    if not ip_bri:
+        return False, "Informe o IP-BRI."
+
+    atual = cursor.execute(
+        "SELECT ce_bri, familia FROM ip_bri_familias WHERE id = ?", (registro_id,)
+    ).fetchone()
+    if not atual:
+        return False, "Cadastro não encontrado (talvez já tenha sido excluído)."
+
+    duplicado = cursor.execute("""
+    SELECT ce_bri, familia
+    FROM ip_bri_familias
+    WHERE UPPER(ip_bri) = UPPER(?) AND id != ?
+    LIMIT 1
+    """, (ip_bri, registro_id)).fetchone()
+    if duplicado:
+        return False, (
+            f"Este IP-BRI já está cadastrado em outro vínculo: {duplicado[0]} / família {duplicado[1]}. "
+            f"Edite ou exclua o cadastro antigo antes de salvar."
+        )
+
+    agora_txt = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    cursor.execute("""
+    UPDATE ip_bri_familias
+    SET ip_bri = ?, observacao = ?, data_atualizacao = ?
+    WHERE id = ?
+    """, (ip_bri, observacao, agora_txt, registro_id))
+    commit_seguro()
+    _limpar_caches_ip_bri_manual()
+    return True, f"IP-BRI atualizado para {ip_bri} ({atual[0]} / família {atual[1]})."
+
+
+def excluir_ip_bri_manual_por_id(registro_id):
+    """Exclui um cadastro manual de IP-BRI. A família volta para a lista de pendentes."""
+    atual = cursor.execute(
+        "SELECT ce_bri, familia, ip_bri FROM ip_bri_familias WHERE id = ?", (registro_id,)
+    ).fetchone()
+    if not atual:
+        return False, "Cadastro não encontrado (talvez já tenha sido excluído)."
+
+    cursor.execute("DELETE FROM ip_bri_familias WHERE id = ?", (registro_id,))
+    commit_seguro()
+    _limpar_caches_ip_bri_manual()
+    return True, f"Cadastro {atual[2]} ({atual[0]} / família {atual[1]}) excluído. A família volta para a lista de pendentes."
+
+
 @st.cache_data(ttl=60, show_spinner=False)
 def buscar_ip_bri_manual_familia(ce_bri, familia):
     ce_bri = clean(ce_bri).upper()
