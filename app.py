@@ -86,6 +86,20 @@ st.markdown("""<style>
 /* ===== RESET GERAL ===== */
 html, body, [class*="css"] { font-family: 'Inter', sans-serif !important; }
 
+/* ===== Esconde o botão "Deploy" do Streamlit (apresentação limpa) ===== */
+[data-testid="stAppDeployButton"], [data-testid="stDeployButton"], .stDeployButton { display: none !important; }
+
+/* ===== Upload na barra lateral escura: botão e texto legíveis ===== */
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
+    background: rgba(255,255,255,0.06) !important;
+    border: 1px dashed rgba(255,255,255,0.28) !important;
+}
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button,
+[data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] button * {
+    background: #FFFFFF !important;
+    color: #1E293B !important;
+}
+
 /* ===== SIDEBAR ESCURA ===== */
 [data-testid="stSidebar"] {
     background: #16213E !important;
@@ -2550,7 +2564,7 @@ def aviso_backup_diario():
     try:
         hora_sp = datetime.now(ZoneInfo("America/Sao_Paulo")).hour
         if hora_sp >= 18:
-            st.sidebar.error("⚠️ Faça o backup geral antes de sair. O Streamlit pode reiniciar e apagar os dados.")
+            st.sidebar.warning("⚠️ Fim do dia: gere o backup geral (botão abaixo) e guarde o arquivo em local seguro.")
     except Exception:
         pass
 
@@ -9423,17 +9437,19 @@ st.sidebar.markdown("<div style='color:rgba(255,255,255,0.35);font-size:10px;fon
 _nav_btn("Confirmação",     "confirmacao",  "✅")
 _nav_btn("Pesquisa",        "pesquisa",     "🔍")
 _nav_btn("Sistema 5",       "sistema5",     "📦")
-_nav_btn("Gerar Etiquetas",  "gerar_etiquetas",  "🎨")
-_nav_btn("Gerar por Lote",   "gerar_lote",       "🗂️")
 _nav_btn("Gerar Descrições", "gerar_descricoes", "✍️")
+
+st.sidebar.markdown("<div style='color:rgba(255,255,255,0.35);font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:0 4px;margin:8px 0 4px'>Etiquetas</div>", unsafe_allow_html=True)
+_nav_btn("Gerar Etiquetas",    "gerar_etiquetas",  "🎨")
+_nav_btn("Gerar por Lote",     "gerar_lote",       "🗂️")
+_nav_btn("Conferir Etiquetas",  "etiquetas",        "🏷️")
+_nav_btn("Conferir em Lote",    "etiquetas_lote",   "📑")
 
 st.sidebar.markdown("<div style='color:rgba(255,255,255,0.35);font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:0 4px;margin:8px 0 4px'>Análise</div>", unsafe_allow_html=True)
 _nav_btn("IP-BRI Pendentes","pendentes",    "⏳")
 _nav_btn("Cobertura",       "cobertura",    "📊")
 _nav_btn("Correção Códigos","correcao",     "🔧")
 _nav_btn("Qualidade Desc.", "qualidade_desc", "🔎")
-_nav_btn("Etiquetas",       "etiquetas",    "🏷️")
-_nav_btn("Etiquetas em Lote", "etiquetas_lote", "🗂️")
 
 st.sidebar.markdown("<div style='color:rgba(255,255,255,0.35);font-size:10px;font-weight:700;letter-spacing:0.1em;text-transform:uppercase;padding:0 4px;margin:8px 0 4px'>Ajuda</div>", unsafe_allow_html=True)
 _nav_btn("Funcionalidades", "funcionalidades", "📘")
@@ -9584,6 +9600,10 @@ body {{ font-family: 'Inter', sans-serif; background: #F8FAFC; color: #1E293B; p
 .flow-link {{ font-size: 12px; color: #E94560; font-weight: 500; display: flex; align-items: center; gap: 4px; }}
 .flow-arrow {{ display: flex; align-items: center; justify-content: center; height: 100%; padding-top: 50px; color: #CBD5E1; font-size: 20px; }}
 
+/* Grupos de módulos */
+.group-title {{ font-size: 12px; font-weight: 700; color: #475569; margin: 4px 0 10px; letter-spacing: 0.02em; }}
+.ref-grid {{ margin-bottom: 18px; }}
+
 /* Referência rápida */
 .ref-grid {{ display: grid; grid-template-columns: repeat(3, 1fr); gap: 12px; }}
 .ref-card {{ background: #fff; border: 1px solid #E2E8F0; border-radius: 10px; padding: 16px; }}
@@ -9591,12 +9611,12 @@ body {{ font-family: 'Inter', sans-serif; background: #F8FAFC; color: #1E293B; p
 .ref-card ul {{ padding-left: 14px; }}
 .ref-card ul li {{ font-size: 12px; color: #64748B; line-height: 1.6; }}
 </style>
-</head>
+
 <body>
 
 <div class="header">
   <h1><span class="logo-dot"></span> C XML BR Engine</h1>
-  <p>Sistema de gestão de certificados IP-BRI, geração de XML e preenchimento automático de confirmações.</p>
+  <p>Gestão de certificados IP-BRI, geração de XML, preenchimento de confirmações, descrições técnicas e etiquetas (gerar e conferir).</p>
 </div>
 
 <div class="section-title">Status do banco</div>
@@ -9622,43 +9642,68 @@ body {{ font-family: 'Inter', sans-serif; background: #F8FAFC; color: #1E293B; p
 
 {status_html}
 
-<div class="section-title">Referência rápida</div>
+<div class="section-title">Fluxo de trabalho</div>
 
+<div class="flow">
+  <div class="flow-card"><div class="flow-step">Passo 1</div><div class="flow-icon">📋</div><div class="flow-name">Registros</div><div class="flow-desc">Cadastre fábricas, CE-BRI, famílias e números de registro (Excel).</div></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-card"><div class="flow-step">Passo 2</div><div class="flow-icon">📄</div><div class="flow-name">Certificados e Sistema 5</div><div class="flow-desc">Envie os PDFs IP-BRI e os processos ainda sem certificado.</div></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-card"><div class="flow-step">Passo 3</div><div class="flow-icon">✅</div><div class="flow-name">Confirmação</div><div class="flow-desc">Preencha o Excel de confirmação automaticamente a partir do banco.</div></div>
+  <div class="flow-arrow">→</div>
+  <div class="flow-card"><div class="flow-step">Passo 4</div><div class="flow-icon">🏷️</div><div class="flow-name">Etiquetas</div><div class="flow-desc">Gere as etiquetas em Word e confira antes de enviar ao cliente.</div></div>
+</div>
+
+<div class="section-title">O que cada tela faz</div>
+
+<div class="group-title">Certificados e XML</div>
 <div class="ref-grid">
   <div class="ref-card">
     <h4>📄 PDF → XML</h4>
     <ul>
-      <li>Lê certificados e extrai itens</li>
-      <li>Gera XML ISO-8859-1 automaticamente</li>
-      <li>Salva no banco com histórico</li>
-      <li>Ignora certificados com REV menor</li>
+      <li>Lê o certificado IP-BRI (PDF) e extrai os itens</li>
+      <li>Gera 3 XMLs (vírgula, ponto, sem caractere)</li>
+      <li>Salva no banco com histórico ao enviar o PDF</li>
+      <li>Ignora REV menor ou igual à do banco</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>⚡ XML Rápido</h4>
+    <ul>
+      <li>Certificados INNAC, um ou vários PDFs</li>
+      <li>Não grava nada no banco</li>
+      <li>Confere itens extraídos × declarados</li>
+      <li>ZIP por PDF ou de todos de uma vez</li>
     </ul>
   </div>
   <div class="ref-card">
     <h4>🗄️ Banco de Certificados</h4>
     <ul>
-      <li>Visualiza e busca certificados</li>
-      <li>Pesquisa por referência ou código</li>
+      <li>Busca item por referência ou código de barras</li>
+      <li>Itens repetidos e filtro por marca</li>
       <li>Histórico de alterações por IP-BRI</li>
-      <li>Exporta banco em CSV</li>
+      <li>Exporta CSV e faz backup do banco</li>
     </ul>
   </div>
+</div>
+<div class="group-title">Cadastros, consultas e confirmação</div>
+<div class="ref-grid">
   <div class="ref-card">
     <h4>📋 Registros</h4>
     <ul>
-      <li>Importa Excel de fábricas e CE-BRI</li>
-      <li>Cada aba = uma fábrica</li>
-      <li>Edita endereços sem reimportar</li>
-      <li>Sincroniza com Sistema 5</li>
+      <li>Importa o Excel de registros (cada aba = uma fábrica)</li>
+      <li>Substituir tudo ou Mesclar só o que é novo</li>
+      <li>Edita registro e endereço sem reenviar o Excel</li>
+      <li>Sincroniza endereços com o Sistema 5</li>
     </ul>
   </div>
   <div class="ref-card">
-    <h4>✅ Confirmação</h4>
+    <h4>📦 Sistema 5</h4>
     <ul>
-      <li>Células verdes = referências</li>
-      <li>Células amarelas = campos</li>
-      <li>Busca Sistema 5 primeiro</li>
-      <li>Salva direto no PC</li>
+      <li>Processos ainda sem certificado oficial</li>
+      <li>Excels ou ZIP; IP, tipo e data vêm do nome do arquivo</li>
+      <li>Tela de revisão antes de salvar</li>
+      <li>Consultado primeiro pela Confirmação</li>
     </ul>
   </div>
   <div class="ref-card">
@@ -9666,39 +9711,129 @@ body {{ font-family: 'Inter', sans-serif; background: #F8FAFC; color: #1E293B; p
     <ul>
       <li>IP-BRI → registro e fábrica</li>
       <li>Registro → IP-BRI</li>
-      <li>Rápida verificação de vínculos</li>
+      <li>Busca por "começa com"</li>
+      <li>Baixa o resultado em CSV</li>
     </ul>
   </div>
   <div class="ref-card">
-    <h4>📦 Sistema 5</h4>
+    <h4>✅ Confirmação</h4>
     <ul>
-      <li>Processos sem certificado oficial</li>
-      <li>Inclusões, manutenções, recertificações</li>
-      <li>Integrado ao preenchimento</li>
-      <li>Upload ZIP com vários processos</li>
+      <li>Verde = referência, amarelo = campo, azul = cabeçalho</li>
+      <li>Busca no Sistema 5 e depois nos certificados</li>
+      <li>Avisa referências não encontradas e códigos divergentes</li>
+      <li>Baixa pelo navegador ou salva direto no PC</li>
+    </ul>
+  </div>
+</div>
+<div class="group-title">Etiquetas e descrições</div>
+<div class="ref-grid">
+  <div class="ref-card">
+    <h4>🎨 Gerar Etiquetas</h4>
+    <ul>
+      <li>Word com selo, código de barras e textos</li>
+      <li>Registro lido da coluna REGISTRO do Excel</li>
+      <li>Opção Conta e ordem (IN SFR 1.861/2018)</li>
+      <li>Cadastros: clientes, selos, textos, logos e imagens</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>🗂️ Gerar por Lote</h4>
+    <ul>
+      <li>Um Excel com coluna LOTE gera um Word por lote</li>
+      <li>Coluna SELO escolhe o selo de cada etiqueta</li>
+      <li>Baixa todos os Words em um ZIP</li>
+      <li>Lote impresso na etiqueta = data (ex.: 202612)</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>🏷️ Conferir Etiquetas</h4>
+    <ul>
+      <li>Compara Word × Excel: marca, idade, chorão, pilha, código de barras, registro, data e peças</li>
+      <li>Lê código de barras e registro por OCR</li>
+      <li>✅ ok, ⚠️ conferir, ❌ erro, com prova real</li>
+      <li>Gera Word corrigido quando possível</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>📑 Conferir em Lote</h4>
+    <ul>
+      <li>Vários Word de uma vez contra o Excel</li>
+      <li>Com a coluna LOTE: cada Word tem as etiquetas do seu lote?</li>
+      <li>Resumo por arquivo e relatório em Excel</li>
+      <li>Reaproveita arquivos já conferidos</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>✍️ Gerar Descrições</h4>
+    <ul>
+      <li>Descrição técnica no padrão do banco (máx. 200 caracteres)</li>
+      <li>Por foto (IA), template manual, lote sem IA ou planilha</li>
+      <li>Sugere cliente, fábrica e família</li>
+      <li>Produto não reconhecido fica [REVISAR]</li>
+    </ul>
+  </div>
+</div>
+<div class="group-title">Análise e correções</div>
+<div class="ref-grid">
+  <div class="ref-card">
+    <h4>⏳ IP-BRI Pendentes</h4>
+    <ul>
+      <li>Famílias do Sistema 5 sem IP-BRI</li>
+      <li>Cadastro manual do IP-BRI</li>
+      <li>Bloqueia IP-BRI repetido</li>
+      <li>Edita e exclui cadastros manuais</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>📊 Cobertura</h4>
+    <ul>
+      <li>Clientes, fábricas, famílias e pendências</li>
+      <li>Detalhe por família: OFICIAL, MANUAL ou PENDENTE</li>
+      <li>Itens de cada família (Sistema 5)</li>
+      <li>CSV de cada tabela</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>🔧 Correção Códigos</h4>
+    <ul>
+      <li>Códigos que perderam o zero à esquerda</li>
+      <li>Corrige item a item</li>
+      <li>Grava na hora, sem desfazer</li>
+      <li>Sistema 5 e certificados oficiais</li>
+    </ul>
+  </div>
+  <div class="ref-card">
+    <h4>🔎 Qualidade Desc.</h4>
+    <ul>
+      <li>Confere a ordem das descrições do Sistema 5</li>
+      <li>Resumo por tipo de erro</li>
+      <li>Baixa relatório em Excel</li>
+      <li>Somente leitura: não altera o banco</li>
     </ul>
   </div>
 </div>
 
 </body>
 </html>
-""", height=820, scrolling=False)
+""", height=1960, scrolling=False)
 
     st.divider()
 
     st.subheader("💾 Backup")
     st.markdown("""
-O banco de dados fica salvo no servidor do Streamlit. **Se o app reiniciar ou ficar inativo por muito tempo, os dados podem ser perdidos.**
+Os dados ficam no arquivo **`certificados.db`**, na pasta do sistema.
 
-**Boas práticas:**
-- Baixe o backup geral pelo menu lateral sempre que terminar uma sessão de cadastro
-- Guarde o arquivo `.db` em um local seguro
-- Para restaurar, use o menu lateral → "Restaurar backup" e envie o arquivo `.db`
+**Como fazer o backup:**
+- Menu lateral → **⬇️ GERAR E BAIXAR BACKUP ZIP** → **💾 Baixar backup gerado**. O ZIP traz o banco (`.db`) e planilhas CSV (itens, registros, certificados e histórico).
+- Guarde o arquivo em um local seguro, de preferência no fim de cada dia de trabalho.
+
+**Como restaurar:** menu lateral → **Restaurar backup** → envie o arquivo `.db` (extraia do ZIP, pasta `backup_db`) e confirme.
 """)
-    st.warning("⚠️ O Streamlit Cloud pode reiniciar o app a qualquer momento. Faça backup com frequência.")
+    st.info("ℹ️ Restaurar um backup **substitui o banco inteiro**. Use só quando precisar voltar a um ponto anterior.")
+
 
 if _is_active("pdf_xml"):
-    st.title("PDF → XML")
+    st.title("📄 PDF → XML")
 
     uploaded_file = st.file_uploader(
         "Envie o PDF",
@@ -9780,6 +9915,9 @@ REV: {dados_certificado['rev']}
                 st.cache_data.clear()
             elif status == "atualizado":
                 st.warning(mensagem)
+                st.cache_data.clear()
+            elif status == "corrigido":
+                st.success(mensagem)
                 st.cache_data.clear()
             elif status == "ignorado":
                 st.info(mensagem)
@@ -9972,7 +10110,7 @@ if _is_active("xml_rapido"):
 # ==========================================
 
 if _is_active("certificados"):
-    st.title("Banco de Certificados")
+    st.title("🗄️ Banco de Certificados")
 
     # --- Dashboard de métricas ---
     try:
@@ -10113,8 +10251,9 @@ if _is_active("certificados"):
                         banco_file.name
                     )
 
-                    if status in ["novo", "atualizado"]:
+                    if status in ["novo", "atualizado", "corrigido"]:
                         st.success(mensagem)
+                        st.cache_data.clear()
                     elif status == "ignorado":
                         st.info(mensagem)
                     else:
@@ -10421,7 +10560,7 @@ if _is_active("certificados"):
 # ==========================================
 
 if _is_active("registros"):
-    st.title("Registros")
+    st.title("📋 Registros")
 
     st.subheader("Enviar Excel de Registros")
 
@@ -11113,7 +11252,7 @@ if _is_active("registros"):
                     st.error(f"Erro ao excluir: {e}")
 
 if _is_active("confirmacao"):
-    st.title("Preenchimento de Confirmação")
+    st.title("✅ Preenchimento de Confirmação")
 
     with st.expander("🔎 Testar referência antes de preencher"):
         ref_teste_confirmacao = st.text_input(
@@ -11445,7 +11584,7 @@ if _is_active("confirmacao"):
 # ==========================================
 
 if _is_active("pesquisa"):
-    st.title("Pesquisa Avançada")
+    st.title("🔍 Pesquisa Avançada")
 
     with st.expander("ℹ️ Como funciona esta aba"):
         st.markdown("""
@@ -11523,7 +11662,7 @@ if _is_active("pesquisa"):
 # ==========================================
 
 if _is_active("sistema5"):
-    st.title("Sistema 5")
+    st.title("📦 Sistema 5")
 
     if st.button("Limpar itens DESCONSIDERADOS já cadastrados", key="limpar_desconsiderados_s5"):
         removidos_desconsiderados = limpar_itens_desconsiderados_sistema5()
@@ -12490,7 +12629,7 @@ if _is_active("sistema5"):
 # ==========================================
 
 if _is_active("pendentes"):
-    st.title("IP-BRI Pendentes")
+    st.title("⏳ IP-BRI Pendentes")
 
     st.info(
         "Use esta aba para cadastrar manualmente o IP-BRI de famílias agrupadas do Sistema 5, "
@@ -12699,7 +12838,7 @@ if _is_active("pendentes"):
 # ==========================================
 
 if _is_active("cobertura"):
-    st.title("Painel de Cobertura")
+    st.title("📊 Painel de Cobertura")
 
     st.info(
         "Visão geral por cliente, fábrica, CE-BRI, família e quantidade de itens. "
@@ -12829,7 +12968,7 @@ if _is_active("cobertura"):
 # ==========================================
 
 if _is_active("correcao"):
-    st.title("Correção de Códigos de Barras")
+    st.title("🔧 Correção de Códigos de Barras")
 
     st.warning(
         "Use esta aba para auditar códigos que podem ter perdido zero à esquerda. "
@@ -13012,8 +13151,9 @@ if _is_active("correcao"):
 if _is_active("qualidade_desc"):
     st.title("🔎 Qualidade das Descrições")
     st.caption(
-        "Verifica se os campos `nome` do Sistema 5 seguem a ordem correta: "
-        "**TIPO → MATERIAL → [C/ N PÇS] → [VARIEDADE] → PRODUZIDO POR → MEDIDAS → MECANISMO → INDICATIVO → RESTRITIVO/SEM RESTRIÇÃO**"
+        "Confere a **ordem** das descrições (campo `nome`) do Sistema 5: "
+        "**PRODUZIDO POR → MEDIDAS → MECANISMO → INDICATIVO → RESTRITIVO / SEM RESTRIÇÃO**, "
+        "com VARIADOS / SORTIDOS depois de PRODUZIDO POR. Aponta o que está fora de ordem ou faltando. Não altera nada no banco."
     )
 
     import re as _re_qd
@@ -15115,7 +15255,7 @@ if _is_active("etiquetas"):
 # ==========================================
 
 if _is_active("etiquetas_lote"):
-    st.title("🏷️ Conferência de Etiquetas em Lote")
+    st.title("📑 Conferência de Etiquetas em Lote")
     st.caption(
         "Confere vários Word (um por lote) de uma vez contra o(s) Excel ORDER LIST. "
         "Usa exatamente as mesmas regras da aba **Etiquetas** (marca, idade, chorão, pilha, "
@@ -15980,17 +16120,21 @@ if _is_active("gerar_lote"):
 
 if _is_active("gerar_etiquetas"):
     st.title("🎨 Gerar Etiquetas")
-    st.caption("Módulo pra gerar etiquetas automaticamente a partir do Excel ORDER LIST. Fase 1: biblioteca de imagens (selos e assets genéricos).")
+    st.caption("Gera as etiquetas em Word a partir do Excel: monta o selo, o código de barras e os textos de cada produto. "
+               "Para um Excel com vários lotes, use a página **Gerar por Lote**.")
 
-    with st.expander("ℹ️ Como vai funcionar (roadmap)"):
+    with st.expander("ℹ️ Como usar (passo a passo)"):
         st.markdown("""
-Esse módulo está sendo construído por etapas:
+**Antes da primeira vez (cadastros, nas abas ao lado):**
+1. **👤 Clientes (importadores)** — cadastre o importador (apelido, razão social, CNPJ, endereço, SAC).
+2. **📌 Modelos de selo** — envie os modelos Word do selo (amarelo, preto e branco, compacto colorido, compacto preto e branco).
+3. **📝 Textos padrão da etiqueta** — importe os textos de ATENÇÃO, INDICAÇÃO e ADVERTÊNCIA.
+4. **🖼️ Assets Genéricos** — envie as imagens do chorão (-3 anos e -18 meses) e da pilha/bateria.
 
-1. ✅ **Fase 1 (esta tela):** biblioteca de selos "Segurança/REGISTRO" por Cliente+Fábrica+Família, e imagens genéricas reaproveitáveis (chorão, pilha/bateria).
-2. ⏳ **Fase 2:** motor de geração — monta uma etiqueta (Word) por item do Excel, usando os selos cadastrados aqui + gerando o código de barras automaticamente + montando os textos de ATENÇÃO/INDICAÇÃO/ADVERTÊNCIA.
-3. ⏳ **Fase 3:** geração em lote (todo o Excel de uma vez) + exportação também em PDF.
+**Para gerar:** na aba **🏭 Gerar etiquetas**, escolha o cliente, informe a data de fabricação e o lote, envie o Excel
+(o **número de registro vem da coluna REGISTRO do Excel**), confira cada item e clique em gerar. Sai um Word; para PDF, abra no Word e use "Salvar como PDF".
 
-Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração da etiqueta não tem imagem pra usar.
+Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Conta e ordem** — o aviso legal entra na etiqueta.
 """)
 
     tab_gerar, tab_rotulagem, tab_clientes, tab_logos, tab_selos, tab_textos, tab_genericos, tab_lista = st.tabs([
@@ -16029,25 +16173,8 @@ Cadastre os selos e os assets genéricos aqui primeiro — sem isso, a geração
                     _solicitante_cnpj = st.text_input("CNPJ do solicitante", key="gerar_solic_cnpj",
                         help="Aparece quando um cliente empresta o registro para outro.")
 
-                st.markdown("**De onde puxar o número de registro?**")
-                colr1, colr2 = st.columns(2)
-                with colr1:
-                    _sistema_reg = st.radio("Sistema", ["Sistema 5 Novo Projeto (Bolsa)", "Sistema 5 Próprios", "Sistema 5 Focus"],
-                        key="gerar_sistema_reg")
-                with colr2:
-                    if _sistema_reg == "Sistema 5 Novo Projeto (Bolsa)":
-                        _cliente_base_reg = "BOLSA"
-                        st.info("Cliente base: **BOLSA**")
-                    elif _sistema_reg == "Sistema 5 Focus":
-                        _cliente_base_reg = "FOCUS"
-                        st.info("Cliente base: **FOCUS**")
-                    else:
-                        _clientes_base_disp = listar_clientes_base_registros()
-                        if _clientes_base_disp:
-                            _cliente_base_reg = st.selectbox("Cliente (base de registros)", _clientes_base_disp, key="gerar_clientebase_reg")
-                        else:
-                            _cliente_base_reg = ""
-                            st.warning("Nenhum cliente na base de Registros.")
+                st.info("📌 O número de registro de cada etiqueta é lido da coluna **REGISTRO** do Excel.")
+                _cliente_base_reg = ""
 
             with st.container(border=True):
                 st.markdown("##### 2️⃣ Dados do lote")
@@ -19407,220 +19534,342 @@ if _is_active("gerar_descricoes"):
 # ==========================================
 if _is_active("funcionalidades"):
     st.title("📘 Funcionalidades")
-    st.caption("Explicação de cada regra e funcionalidade do sistema, aba por aba — como o sistema inteiro funciona, não só o que foi adicionado recentemente.")
+    st.caption("Guia do sistema: o que cada tela faz, como usar passo a passo e quais regras o sistema aplica. Atualizado com todas as telas do menu.")
+
+    with st.expander("🗺️ Visão geral e fluxo de trabalho", expanded=True):
+        st.markdown("""
+O **C XML BR Engine** reúne, em um só lugar, o trabalho com certificados **IP-BRI**, registros de fábricas, XML, confirmações, descrições técnicas e **etiquetas** (gerar e conferir).
+
+**Fluxo de trabalho recomendado**
+1. **📋 Registros** — cadastre as fábricas, CE-BRI, famílias e números de registro.
+2. **📄 PDF → XML / 📦 Sistema 5** — envie os certificados IP-BRI (PDF) e os processos ainda sem certificado.
+3. **✅ Confirmação** — preencha automaticamente o Excel de confirmação a partir do banco.
+4. **🎨 Gerar Etiquetas** (ou **🗂️ Gerar por Lote**) — gere os Words das etiquetas.
+5. **🏷️ Conferir Etiquetas** (ou **📑 Conferir em Lote**) — confira cada etiqueta contra o Excel antes de enviar ao cliente.
+
+**Menu lateral, por grupo**
+- **Principal:** Início, PDF → XML, XML Rápido, Certificados, Registros
+- **Operações:** Confirmação, Pesquisa, Sistema 5, Gerar Descrições
+- **Etiquetas:** Gerar Etiquetas, Gerar por Lote, Conferir Etiquetas, Conferir em Lote
+- **Análise:** IP-BRI Pendentes, Cobertura, Correção Códigos, Qualidade Desc.
+- **Ajuda:** Funcionalidades (esta tela)
+
+**Legenda usada nas conferências:** ✅ tudo certo · ⚠️ confira manualmente · ❌ divergência real.
+""")
 
     with st.expander("🏠 Início", expanded=False):
         st.markdown("""
-Tela de status geral: mostra quantos certificados, itens, registros e itens do Sistema 5 existem no banco, e um resumo rápido de cada aba.
-
-**Backup:** o banco de dados (`certificados.db`) fica salvo no servidor onde o Streamlit está rodando. Se o app reiniciar (o que pode acontecer sem aviso, dependendo de onde está hospedado), os dados podem ser perdidos. Por isso existe o backup geral no menu lateral — baixa um `.zip`/`.db` com tudo, e permite restaurar depois. Recomendado baixar sempre que terminar uma sessão de cadastro.
+Tela de abertura. Mostra **quatro contadores** do banco (Certificados, Itens, Registros e Itens do Sistema 5), o **fluxo de trabalho**, uma **referência rápida de todas as telas** e as instruções de backup.
 """)
 
     with st.expander("📄 PDF → XML", expanded=False):
         st.markdown("""
-**O que faz:** lê um certificado IP-BRI em PDF, extrai os itens (tabelas dentro do PDF) e os dados gerais do certificado, gera XML pronto pra importação, e salva/atualiza o certificado no banco.
+**O que faz:** lê um certificado IP-BRI em PDF, mostra os itens, **grava/atualiza o certificado no banco** e gera os XMLs.
 
-**Extração de dados do certificado** (via texto do PDF, com regex):
-- `IP-BRI`: padrão `IP-BRI-\\d+/\\d+-\\d+`
-- `CE-BRI`: padrão `CE-BRI-[A-Z0-9-]+`
-- `FAMÍLIA`: os dígitos finais do IP-BRI (depois do último `-`)
-- `REV`: procura "REV", "REVISÃO" ou variações seguido de número; se não achar em uma linha só, olha a linha seguinte
-- `Data de Emissão`: padrão `DD/MM/AAAA`
+**Importante:** assim que o PDF é enviado o sistema já grava ou atualiza o banco. **Não existe botão de confirmar.**
 
-**Extração dos itens:** lê todas as tabelas de todas as páginas do PDF (via `pdfplumber`). Só aceita linhas onde a coluna de ordem é um número de 3-4 dígitos (filtra cabeçalhos/lixo). Ordena os itens pela ordem extraída.
+**O que é lido do PDF**
+- **Certificado:** IP-BRI, CE-BRI, Produto, Data de Emissão, REV (se não achar, assume REV 0) e FAMÍLIA (os dígitos depois do último hífen do IP-BRI, sem zeros à esquerda).
+- **Itens:** todas as tabelas de todas as páginas. Só entra linha com 6 ou mais colunas, ordem de 3 a 4 dígitos e código de barras válido. Se nada for encontrado, aparece o erro "Nenhum item encontrado".
 
-**Regra de REV ao salvar no banco** (evita sobrescrever com versão mais antiga por engano):
-- Certificado novo (IP-BRI não existe no banco) → sempre salva
-- REV nova ≤ REV do banco **e já existem itens salvos** → **ignora** (não altera nada, registra no histórico como "REV_IGNORADA")
-- REV nova ≤ REV do banco **mas o certificado existe sem nenhum item vinculado** (situação de dado incompleto) → insere os itens mesmo assim, sem exigir REV maior (auto-correção de dado quebrado)
-- REV nova > REV do banco → atualiza normalmente, compara os itens antigos com os novos (registra as diferenças no histórico) e substitui
+**Regra de REV ao salvar (a chave é o IP-BRI)**
+- **IP-BRI novo:** salva certificado e itens ("Novo certificado salvo").
+- **REV igual ou menor que a do banco, e o certificado já tem itens:** não altera nada ("REV menor ou igual. Banco não alterado.").
+- **REV igual ou menor, mas o certificado estava sem itens:** insere os itens (auto-correção de dado incompleto).
+- **REV maior:** compara os itens antigos e novos pelo MODELO, registra no histórico o que mudou (item novo, item removido, MARCA/NOME/CODIGO alterados), substitui os itens e mostra "Atualizado REV x → y".
 
-**Verificações extras:** avisa se há códigos de barras duplicados dentro do mesmo PDF; avisa se não achou registro vinculado (por CE-BRI + Família) na tabela de registros; se não achar o IP-BRI no PDF, gera o XML mas **não salva** o certificado no banco (evita gravar dado incompleto/não identificável).
+**Verificações na tela:** avisa se não existe registro vinculado (CE-BRI + Família) na tabela Registros, se há códigos de barras duplicados no PDF e se o IP-BRI não foi encontrado (nesse caso gera o XML, mas **não salva** no banco).
 
-**Saída:** ZIP com 3 variações de XML — `xml_virgula.xml`, `xml_ponto.xml` e `xml_sem_caractere.xml` — diferindo só em como o campo `Modelo` termina (`,`, `.`, ou nada).
+**Saída:** botão **Baixar XMLs** (`resultado_xml.zip`) com 3 arquivos, em ISO-8859-1: `xml_virgula.xml`, `xml_ponto.xml` e `xml_sem_caractere.xml` — só mudam no final do campo Modelo (`,`, `.` ou nada). O nome do produto é limitado a **200 caracteres**, com abreviações automáticas (por exemplo MECANISMO SIMPLES vira MEC.SIMPL.) e corte final se ainda passar.
+
+**Limites:** um PDF por vez; o PDF precisa ter tabelas legíveis.
+""")
+
+    with st.expander("⚡ XML Rápido", expanded=False):
+        st.markdown("""
+**O que faz:** gera XML de certificados **INNAC** (formato de tabela diferente). **Não grava nada no banco.**
+
+**Como usar:** envie **um ou vários PDFs**. Cada PDF aparece em um quadro com IP-BRI, CE-BRI, Data de Emissão e Revisão, a tabela de itens e os 3 XMLs (vírgula, ponto, sem caractere).
+
+**Conferências:** compara a **quantidade de produtos declarada no PDF** com a **extraída** (✅ quando batem, ⚠️ quando diverge) e avisa descrições com mais de 200 caracteres, que são abreviadas no XML (com abreviações próprias do INNAC).
+
+**Leitura:** só entram códigos com 8 ou mais dígitos; códigos repetidos no mesmo PDF são descartados (fica o primeiro).
+
+**Saída:** um ZIP por PDF e, com 2 ou mais PDFs, o **Resumo do lote** e o botão **Baixar Todos** (`todos_xml_innac.zip`).
 """)
 
     with st.expander("🗄️ Banco de Certificados", expanded=False):
         st.markdown("""
-**O que faz:** visão geral e gestão direta do banco de certificados.
+**O que faz:** consulta e gestão do banco de certificados.
 
-- **Enviar certificado direto pro banco:** mesmo fluxo de extração do PDF → XML, mas sem gerar o XML — só pra popular/atualizar o banco.
-- **Pesquisar item:** busca por Referência/Modelo ou por Código de Barras, juntando dados de `itens` + `certificados` + `registros` (join por CE-BRI + Família).
-- **Itens Repetidos:** lista itens cujo código de barras aparece mais de uma vez no banco inteiro (possível duplicidade cadastral).
-- **Filtro por Marca:** filtra a base completa por marca.
-- **Histórico por IP-BRI:** mostra o histórico de alterações registrado (toda vez que um certificado é criado, atualizado, ou tem REV ignorada, fica um registro em `historico_alteracoes`).
-- **Remover certificado:** exclusão manual de um certificado e seus itens vinculados.
-- **Backup/Restore:** importar ou baixar o `.db` inteiro; exportar o banco completo em CSV.
+- **Cartões no topo:** Certificados, Itens, Marcas distintas e Último cadastro.
+- **Backup do Banco:** importar um `.db` (substitui **todo** o banco, com confirmação) e baixar o backup atualizado.
+- **Exportar banco completo:** `banco_completo.csv`.
+- **Enviar certificado para o banco:** mesmo leitor do PDF → XML, mas aqui o salvamento é **manual**, no botão **Salvar / Atualizar banco**. Usa as mesmas regras de REV.
+- **Pesquisar item:** por Referência/Modelo ou por Código de Barras (busca por trecho), com os dados do certificado e do registro. Baixa CSV.
+- **Itens Repetidos:** códigos de barras que aparecem mais de uma vez no banco inteiro. Baixa CSV.
+- **Filtro geral por Marca:** lista os itens da marca e baixa CSV.
+- **Histórico por IP-BRI:** cada criação, atualização, REV ignorada, item novo, item removido e campo alterado. Baixa CSV.
+- **Remover Certificado:** exige digitar o **IP-BRI exato** e marcar a confirmação; apaga o certificado e os itens dele (o histórico e os registros permanecem).
 """)
 
     with st.expander("📋 Registros", expanded=False):
         st.markdown("""
-**O que faz:** cadastra os registros de certificação (número de registro + CE-BRI + Família + Fábrica) por cliente/base, usados pelo Preenchimento de Confirmação.
+**O que faz:** cadastra, por cliente (base), o vínculo **CE-BRI + Família → número de Registro**, agrupado por **fábrica**. Outras telas usam esses dados (Confirmação, Pesquisa, Rotulagem...).
 
-**Upload de Excel:** cada **aba** do Excel enviado é tratada como uma **fábrica separada**. Antes de salvar, dá pra renomear a fábrica e informar o endereço de cada uma. Ao salvar, todos os registros anteriores daquele `cliente_base` são apagados e substituídos pelos novos (evita duplicidade ao reenviar o mesmo cliente).
+**Enviar Excel de Registros**
+1. Informe o **Nome da Base / Cliente** (o envio só libera depois disso).
+2. Escolha **como salvar**:
+   - **Substituir tudo desta base:** apaga os registros daquela base e recadastra do zero (só aquela base; as outras não são afetadas).
+   - **Mesclar:** não apaga nada. Fábricas já cadastradas mantêm o endereço; entram só famílias/CE-BRI ainda não cadastrados. Os que já existem **não são alterados** (para mudar um número use "Editar registro de um item").
+3. Envie o Excel. **Cada aba é uma fábrica.** Renomeie a fábrica e informe o endereço (no modo Mesclar, o nome precisa bater exatamente com a fábrica já cadastrada).
+4. Confira a prévia e clique em salvar.
 
-**Editar registro de um item específico:** seleciona Cliente → Família, e edita só o campo Registro num cartão onde Cliente/Família/Fábrica-CE-BRI/Endereço aparecem travados (somente leitura) — pra corrigir um número pontual sem reenviar o Excel inteiro. Se a mesma combinação Cliente+Família tiver mais de uma Fábrica/CE-BRI, aparece um cartão por combinação.
+**Como o Excel é lido:** procura o cabeçalho com FAMÍLIA e REGISTRO; só aceita registro no formato número/número (ex.: 004273/2023). O **CE-BRI vem do nome da aba** (`CE-BRI-...`).
 
-**Editar endereço/CE-BRI de fábrica já salva:** edição direta de endereço e CE-BRI pra uma fábrica já cadastrada, sem precisar reenviar Excel.
-
-**Sincronizar endereços do Sistema 5 com Registros:** propaga o endereço cadastrado na tabela `registros` pros itens e fábricas equivalentes dentro do Sistema 5 (evita ter que cadastrar o mesmo endereço duas vezes em dois módulos diferentes).
-
-**Corrigir CE-BRIs inconsistentes:** varre todos os registros cuja fábrica tem um CE-BRI no próprio nome (formato `NOME - CE-BRI-XXXX`) e corrige qualquer CE-BRI salvo que não bata com esse — nas tabelas `registros`, `sistema5_fabricas` e `sistema5_itens` ao mesmo tempo, mantendo tudo consistente.
-
-**Excluir registros de um cliente:** remove todos os registros de uma base/cliente específico.
+**Outras seções**
+- **Editar registro de um item específico:** Cliente → Família; só o número do Registro é editável.
+- **Backup dos Registros / Banco:** importar `.db` (substitui o banco inteiro) e baixar CSV dos registros.
+- **Visualizar Bases:** uma tabela por fábrica, com CSV.
+- **Editar endereço de fábrica já salva:** altera só o **endereço** (o CE-BRI é somente leitura) e propaga para o Sistema 5.
+- **Sincronizar endereços do Sistema 5 com Registros:** copia endereço **e CE-BRI** dos Registros para as fábricas e itens do Sistema 5.
+- **Corrigir CE-BRIs inconsistentes:** para fábricas com `- CE-BRI-` no nome, acerta o CE-BRI nas tabelas Registros e Sistema 5.
+- **Excluir registros de um cliente:** exige confirmação; não afeta certificados nem Sistema 5.
 """)
 
     with st.expander("✅ Confirmação", expanded=False):
         st.markdown("""
-**O que faz:** preenche automaticamente um Excel de confirmação, usando o banco (Sistema 5 + Certificados) como fonte de dados.
+**O que faz:** preenche automaticamente um Excel de confirmação usando o banco (Sistema 5 primeiro, certificados depois) e devolve o mesmo Excel preenchido.
 
-**Regra de cores (definida pela cor de preenchimento da célula, não pelo nome da coluna):**
-- 🟢 **Verde** → é uma referência (MODELO). Qualquer célula verde na linha é considerada referência a buscar — não precisa ter uma coluna chamada "REF".
-- 🟡 **Amarelo** → é um campo a ser preenchido (MARCA, NOME, CODIGO, REGISTRO, ENDERECO, IP_BRI, CE_BRI, FAMILIA, ITEM, TIPO_PROCESSO, DATA_PROCESSO, ARQUIVO_ORIGEM, IP_PROCESSO).
-- 🔵 **Azul** → cabeçalho da coluna (o texto dessa célula diz *qual* campo vai nas células amarelas abaixo).
+**Cores da planilha (por faixa de cor, não precisa ser o tom exato)**
+- 🟢 **Verde** = referência (MODELO) a buscar.
+- 🟡 **Amarelo** = campo a preencher.
+- 🔵 **Azul** = cabeçalho da coluna (diz qual campo vai nas células amarelas abaixo).
 
-As cores são detectadas por **faixa de RGB** (não precisa ser um verde/amarelo/azul exato — tolera variações de tom entre diferentes templates de Excel).
+**Campos que preenche:** MARCA, MODELO, NOME, CODIGO, IP_BRI, CE_BRI, REGISTRO, ENDERECO, FAMILIA, ITEM, TIPO_PROCESSO, DATA_PROCESSO, ARQUIVO_ORIGEM e IP_PROCESSO.
 
-**Prioridade de busca (quando não há conflito):** primeiro procura no **Sistema 5** (pega o processo mais recente); se não achar lá, cai pro **Certificado oficial** (pega a revisão mais recente).
+**Ordem de busca:** 1º **Sistema 5** (processo mais recente; usa a data do processo e, se não houver, a do upload); se não achar, **certificado oficial** (maior revisão). O IP-BRI vem do certificado oficial; se não houver, do cadastro manual da família; se não houver, usa o número da família. O REGISTRO vem da tabela Registros (CE-BRI + Família).
 
-**Filtro rigoroso (toggle opcional):** quando desligado (padrão), a referência "0122" também aceita casar com "0122-18" (referências com sufixo). Quando ligado, exige correspondência exata — útil quando o mesmo certificado tem vários modelos com sufixo numérico que não podem ser confundidos entre si.
+**Filtro rigoroso de referência (opcional):** desligado, "0122" também casa com "0122-18"; ligado, sufixo numérico é rejeitado. "DT-103" nunca casa com "DT-1039".
 
-**Regra de desambiguação** (quando existe mais de um candidato pra mesma referência): o sistema extrai a **palavra-núcleo** do campo MODELO (a primeira palavra depois de "BRINQUEDO" que não seja um termo genérico como CONJUNTO/KIT/SET/MINI/GRANDE/PEQUENO/MÉDIO/SORTIDO). Se o núcleo é igual entre os candidatos (ex: `BRINQUEDO CONJUNTO BONECA` e `BRINQUEDO BONECA DE PLÁSTICO`, núcleo `BONECA` nos dois), trata como o mesmo item e escolhe automaticamente pela prioridade padrão acima, sem perguntar nada. Se o núcleo é diferente (`TRATOR` vs `CARRINHO`), pede pra você escolher manualmente antes de gerar o arquivo.
+**Mais de um candidato:** quando a mesma referência existe em **marcas diferentes**, o sistema pede para você escolher a marca correta antes de gerar. Com a mesma marca, usa o primeiro pela prioridade padrão.
 
-**Testar referência antes de preencher:** ferramenta de diagnóstico que mostra exatamente o que a busca encontraria pra uma referência específica, sem precisar subir o Excel inteiro.
+**Avisos:** referências verdes não encontradas; **BLOCOS DE MONTAR** sem a quantidade de peças ("C/ N PÇS") no nome; código de barras diferente do cadastrado no Sistema 5. O NOME é limitado a 200 caracteres (com abreviações) e o CODIGO é gravado como texto (não perde zero).
+
+**Saída:** baixar pelo navegador ou **Salvar direto no PC** (abre a janela do Windows; funciona quando o sistema roda na própria máquina).
+
+**Ferramentas na tela:** Testar referência antes de preencher; Diagnosticar uma referência específica; Corrigir datas de processos já cadastrados.
 """)
 
     with st.expander("🔍 Pesquisa Avançada", expanded=False):
         st.markdown("""
-Busca bidirecional simples:
-- **IP-BRI → Registro/Fábrica:** dado um IP-BRI, descobre o número de registro e a fábrica vinculados (join por CE-BRI + Família).
-- **Registro → IP-BRI:** caminho inverso — dado um número de registro, descobre qual(is) IP-BRI usa(m) ele.
+Consulta cruzada, só leitura:
+- **IP-BRI → Registro:** digite o IP-BRI (com ou sem `IP-BRI-`) e veja registro, fábrica, endereço, REV, produto e data de emissão.
+- **Registro → IP-BRI:** digite o registro (ex.: 003889/2023) e veja o(s) IP-BRI, a fábrica e o fabricante.
 
-Útil pra conferir rapidamente se um certificado está vinculado a um cliente antes de rodar o preenchimento de confirmação.
+A busca é por **"começa com"** e o resultado pode ser baixado em CSV.
 """)
 
     with st.expander("📦 Sistema 5", expanded=False):
         st.markdown("""
-**O que faz:** módulo pra processos que **ainda não têm certificado IP-BRI oficial emitido** — inclusões, manutenções e recertificações em andamento.
+**O que faz:** guarda processos que **ainda não têm certificado IP-BRI oficial** (inclusões, manutenções, recertificações), com seus itens. A Confirmação consulta o Sistema 5 primeiro.
 
-**Três categorias:**
-- **SISTEMA 5 NOVO PROJETO** — cliente padrão "BOLSA" (a entidade certificadora); usado quando o processo é conduzido pela Bolsa.
-- **SISTEMA 5 PRÓPRIOS** — o cliente escolhe/cadastra sua própria base (empresa própria conduzindo o processo com registro próprio, não pela Bolsa).
-- **SISTEMA 5 FOCUS** — cliente padrão "FOCUS"; categoria separada com processos e registros exclusivos, independente do Novo Projeto e Próprios.
+**Categorias:** SISTEMA 5 NOVO PROJETO, SISTEMA 5 PROPRIOS e SISTEMA 5 FOCUS. O cliente padrão de Novo Projeto (BOLSA) e de Focus (FOCUS) pode ser editado; em Próprios você escolhe ou cria o cliente.
 
-**Detecção automática do tipo de processo** pelo **nome do arquivo** enviado (não pelo conteúdo):
-- Contém "MANUT" → Manutenção
-- Contém "RECERT" → Recertificação
-- Contém "INICIAL" → Inicial
-- Contém "INCLUS" → Inclusão
-- Nenhum desses → "Outros"
+**Enviar processos:** Excels individuais ou um **ZIP** com vários (acima de 80 MB avisa que demora; acima de 150 MB pede lotes menores).
 
-**Requisito de nome de arquivo:** precisa ter o IP no nome (ex: `INCLUSÃO 06-01-26 F01 IP-0094-26.xlsx`) — é assim que o sistema sabe qual IP-BRI (ainda pendente) está associado àquele processo.
+**O sistema lê o NOME do arquivo**
+- **IP do processo** (obrigatório), ex.: `IP-0094-26`. Sem IP no nome o arquivo é rejeitado.
+- **Tipo:** MANUT = Manutenção, RECERT = Recertificação, INICIAL, INCLUS = Inclusão, senão Outros (dá para trocar por arquivo).
+- **Data:** DD-MM-AA ou AAAA, guardada como AAAA-MM-DD. É ela que define o "processo mais recente".
+- **Fábrica:** código como `F01` liga automaticamente ao CE-BRI e endereço dos Registros.
 
-**Estrutura de organização:** Categoria → Cliente → Fábrica → Processo. Cada **aba do Excel** enviado é tratada como uma **família**, identificada pelo número presente no nome da aba.
+**Como o Excel é lido:** cada **aba é uma família** (número no nome da aba; abas com DESCONSIDERADO são ignoradas). Cabeçalho com MODELO, MARCA, CODIGO e NOME. Preserva zero à esquerda do código, ignora linhas de rodapé e remove duplicados (família + modelo + código).
 
-Os itens cadastrados aqui são consultados automaticamente pelo **Preenchimento de Confirmação** (prioridade antes do certificado oficial).
+**Revisão antes de salvar:** um cartão por arquivo (tipo e data editáveis, prévia dos itens, incluir ou não, substituir processo existente) e botão **Salvar N processo(s)**.
+
+**Ferramentas:** Pesquisa Global; baixar lista de fábricas; limpar itens DESCONSIDERADOS; Verificador de descrições sem medidas; Mover processos em lote para outra fábrica; Excluir processos em lote por IP; navegação Categoria → Cliente → Fábrica → Processo, com exclusão individual e por fábrica (sempre com confirmação).
+""")
+
+    with st.expander("✍️ Gerar Descrições", expanded=False):
+        st.markdown("""
+**O que faz:** gera a descrição técnica do produto no padrão do banco, com limite de **200 caracteres**, e sugere **cliente, categoria, fábrica e família** com base no Sistema 5. Exemplo: `BRINQUEDO CARRINHO DE PLÁSTICO PVC, PRODUZIDO POR INJEÇÃO, MEDIDAS 30X20X10 CM, MECANISMO SIMPLES, INDICATIVO +3ANOS, RESTRITIVO -3ANOS`.
+
+**Quatro formas de usar**
+- **📸 Descrever por Foto** (usa IA): envie a foto e informe as medidas; a IA identifica o tipo e o sistema busca produtos parecidos. **Precisa da chave da Anthropic.**
+- **🔍 Descrever Sem IA — Template Manual:** preencha tipo, material, mecanismo, processo, medidas, peças e faixa etária. Sem custo. Se existir família parecida no banco, usa um exemplo real trocando só medidas, peças e faixa etária.
+- **📋 Lote Sem IA:** planilha com Tipo, Medidas, Qtd e Material; devolve um Excel com descrição, família, fábrica, categoria e cliente sugeridos. Mecanismo e processo saem fixos (SIMPLES e INJEÇÃO).
+- **📊 Modo Planilha:** para a planilha de pedido com cabeçalho azul e fotos embutidas. Procura a referência no banco; se não achar, a IA identifica pela foto (se houver chave). Devolve o **mesmo Excel** com a coluna DESCRIÇÃO preenchida, editável antes de baixar.
+
+**Regras:** ordem fixa dos campos; "C/ N PÇS" só quando há mais de uma peça; faixa etária sugerida por tipo de produto; abreviações automáticas acima de 200 caracteres; produto não reconhecido fica marcado **[REVISAR]**.
+
+**Atenção:** o sistema **não mede o produto** (as medidas vêm da planilha ou são digitadas). A faixa etária é sugestão e deve ser revisada. Sem a chave da Anthropic só funcionam os modos sem IA e a busca por referência.
+""")
+
+    with st.expander("🎨 Gerar Etiquetas", expanded=False):
+        st.markdown("""
+**O que faz:** gera o Word das etiquetas a partir do Excel: monta o **selo** (com o registro do item), o **código de barras**, os **textos** de ATENÇÃO, INDICAÇÃO e ADVERTÊNCIA e os dados do importador.
+
+**Cadastros necessários (abas da própria tela)**
+- **👤 Clientes (importadores):** apelido, razão social, CNPJ, endereço e SAC (obrigatórios: apelido, razão social e CNPJ). A origem é digitada na hora de gerar.
+- **📌 Modelos de selo:** 4 modelos Word (Amarelo, Preto e Branco, Compacto Colorido, Compacto Preto e Branco). O sistema troca o número de registro do modelo pelo do item e converte o selo em imagem.
+- **📝 Textos padrão da etiqueta:** por tipo de etiqueta e categoria. `**texto**` vira negrito e `{IDADE}` é trocado pela idade do produto. Há um botão para importar os 23 textos padrão.
+- **🖼️ Assets Genéricos:** imagens do **chorão -3 anos**, **chorão -18 meses** e **pilha/bateria**.
+- **🎨 Logos de clientes:** opcional.
+
+**Como gerar (aba 🏭 Gerar etiquetas)**
+1. Escolha o cliente, a origem e se há solicitante.
+2. Informe a **Data de Fabricação** e o **Lote** (ex.: 202612).
+3. Envie o Excel. O **número de registro vem da coluna REGISTRO do Excel.**
+4. Para cada item o sistema já sugere o tipo, a idade, as peças e os textos; ajuste o que precisar.
+5. Clique em gerar. A barra mostra o andamento; a geração espera todos os selos ficarem prontos. Baixe o Word (para PDF, abra no Word e use "Salvar como PDF").
+
+**Tipos de etiqueta:** Padrão, C/ Pilha, Maquiagem e Massa de Modelar.
+
+**Regras aplicadas**
+- **Idade e restritivo** são lidos do nome do item no Excel. O restritivo entra no texto de ATENÇÃO.
+- **Chorão:** -3 anos quando a idade é em ANOS. Em produtos +18 meses, usa o chorão -18 meses quando há restritivo -18 (ou "sem restrição" com a coluna CORDA marcada); "sem restrição" e sem corda não leva chorão.
+- **ATENÇÃO vem em branco por padrão** quando o produto é "SEM RESTRIÇÃO" (ou +18 meses) e não tem pilha; com pilha, vem o texto sem "partes pequenas". Você pode trocar o texto em cada item.
+- **Etiqueta C/ Pilha:** referência, nome e código de barras ficam na coluna esquerda e a imagem da pilha acompanha a ADVERTÊNCIA.
+- **Acabamento:** quando a coluna da direita tem pouco texto, o sistema distribui respiros e aumenta o código de barras para a etiqueta ficar equilibrada. Etiqueta já cheia não muda.
+- **Conta e ordem:** em "Tem solicitante?" escolha **Conta e ordem**. O CNPJ do solicitante é preenchido e entra o aviso "Importação por conta e ordem de terceiros, conforme determina a instrução normativa (SFR) Nº 1.861 de 27 de dezembro de 2018." (no fim da coluna esquerda; na etiqueta C/ Pilha, embaixo do código de barras).
+- **Selos:** são convertidos pelo LibreOffice e guardados em cache; na segunda vez com o mesmo registro é instantâneo.
+
+**🏷️ Rotulagem (aba ao lado):** igual à geração normal, mas cada item pode ter um cliente/solicitante diferente, e todos saem em um único Word. Aqui o registro ainda é buscado na base de Registros (fábrica + família).
+
+**Editor visual (opcional):** o botão "Mostrar editor visual" permite arrastar logo e pilha e ajustar o tamanho da etiqueta. Vem desligado para a tela ficar leve.
+""")
+
+    with st.expander("🗂️ Gerar por Lote", expanded=False):
+        st.markdown("""
+**O que faz:** com **um Excel que tem a coluna LOTE**, gera **um Word para cada lote**, com o nome do lote e só as etiquetas dele. Usa o mesmo motor da Gerar Etiquetas.
+
+**Como usar**
+1. Escolha o cliente, a origem e o solicitante (inclui a opção **Conta e ordem**).
+2. Informe a **Data de Fabricação** (a mesma para todos os arquivos) e o **Lote impresso na etiqueta** (a data, ex.: 202612). Em branco, o sistema usa ano+mês da data de fabricação.
+3. Envie o Excel. O sistema mostra quantos lotes existem e o nome de cada arquivo.
+4. Revise a **tabela editável** (tipo, selo, peças, idade e unidade). Já vem preenchida pelas mesmas regras da Gerar Etiquetas.
+5. Clique em gerar e baixe o **ZIP** com todos os Words, ou um lote por vez.
+
+**Pontos importantes**
+- A coluna **LOTE** do Excel só **separa os arquivos**. O campo "Lote:" impresso na etiqueta é a data informada.
+- Coluna opcional **SELO**: escreva *amarelo*, *preto e branco*, *compacto colorido* ou *compacto preto e branco* em cada linha. Maiúsculas, acentos e abreviações como P&B são aceitos; texto em branco ou não reconhecido usa o selo padrão e aparece em aviso.
+- Itens sem lote vão para o arquivo `SEM_LOTE.docx`.
+- O registro vem do Excel. Logo do cliente e editor visual não existem nesta tela.
+""")
+
+    with st.expander("🏷️ Conferir Etiquetas (conferência)", expanded=False):
+        st.markdown("""
+**O que faz:** confere se cada etiqueta do **Word** bate com o **Excel (ORDER LIST)**.
+
+**Como usar:** envie o Excel e o Word (uma tabela por etiqueta) e veja o resultado de cada etiqueta.
+
+**Como o sistema acha os dados:** o cabeçalho do Excel é achado pela cor azul (`#00CCFF` ou `#00B0F0`) ou pela palavra REFERENCIA. Cada etiqueta é ligada ao Excel pela **referência**; se não existir no Excel, dá ❌ "Referência não encontrada".
+
+**Checagens feitas em cada etiqueta**
+1. **Marca** — igual à do Excel (marca não lida na etiqueta vira ⚠️).
+2. **Indicativo de idade** — do nome do Excel. Se o Excel tem e a etiqueta não, dá ❌.
+3. **Restritivo de idade** — idem.
+4. **Imagem do chorão** — obrigatória quando o restritivo é -3 anos, -36 meses ou -18 meses. Avisa quando a etiqueta tem chorão e o Excel não pede.
+5. **Pilha/bateria** — quando o nome tem PILHA (ou "à/com/por bateria"), exige a **imagem da pilha** e o bloco **ADVERTÊNCIA** falando de pilha/bateria. Avisa se a etiqueta tem pilha e o Excel não indica.
+6. **Código de barras** — lido da imagem da etiqueta e comparado com o do Excel.
+7. **Número de registro** — lido do selo por OCR e comparado com o do Excel. Diferença de 1 dígito vira ⚠️ (provável erro de leitura).
+8. **Ortografia** — só nos textos de ATENÇÃO, INDICAÇÃO, ADVERTÊNCIA e na linha de referência; vira ⚠️.
+9. **Data de fabricação** — precisa ser o **mês e ano atuais**. Data não encontrada vira ⚠️.
+10. **Quantidade** — compara com a coluna QUANTIDADE, PEÇAS ou QTD do Excel.
+11. **Peças no nome** — o "C/ N PÇS" do nome (Excel e etiqueta) precisa bater com a Quantidade impressa na etiqueta.
+
+**O sistema não fica calado:** se o nome do Excel tem INDICATIVO ou RESTRITIVO mas o valor não pôde ser lido, aparece ⚠️ pedindo conferência manual.
+
+**Como reconhece as imagens:** chorão e pilha são identificados pela imagem **idêntica** à cadastrada em Assets Genéricos; sem correspondência vale a regra antiga (JPEG pequeno = chorão, PNG pequeno = pilha). Ler o código de barras **não** conta como pilha.
+
+**Resultado:** ✅ / ⚠️ / ❌ por etiqueta, **Prova real** (código de barras e registro do Excel × da etiqueta lado a lado), aviso de referências **duplicadas** no Word e filtro Todas / Apenas com erro / Apenas OK. Quando há erro corrigível (data, registro, indicativo, restritivo) dá para baixar um **Word com correções automáticas**.
+
+**Requisitos:** LibreOffice (converte a imagem do código de barras) e Tesseract (lê o registro). Excel `.xls` antigo é convertido automaticamente. O **Modo debug** mostra os detalhes técnicos.
+""")
+
+    with st.expander("📑 Conferir em Lote (vários Word)", expanded=False):
+        st.markdown("""
+**O que faz:** confere **vários Word de uma vez** contra um ou mais Excel, com **exatamente as mesmas regras** da Conferir Etiquetas.
+
+**Como usar:** envie o(s) Excel e todos os Word, marque (se quiser) "Gerar também o Word corrigido" e clique em **Conferir**. A barra mostra o arquivo em andamento.
+
+**O que aparece**
+- **Resumo por arquivo:** etiquetas, ✅, ⚠️, ❌, duplicadas e a situação de cada Word. O **lote impresso** (a data) é lido de dentro das etiquetas.
+- **Detalhes:** "Todos os arquivos" lista cada etiqueta com problema (com o nome do arquivo); ou escolha um arquivo. Mostra erros, avisos e a Prova real.
+- **Entre arquivos:** referências repetidas em mais de um Word e itens do Excel sem etiqueta em nenhum arquivo.
+- **Conferência por lote:** quando o Excel tem a coluna **LOTE** preenchida, compara o nome de cada Word com o lote e aponta etiquetas **faltando** no arquivo do lote, etiquetas de **outro lote**, arquivo sem lote correspondente e lote sem arquivo.
+- **Relatório em Excel** (abas Resumo, Por lote, Detalhes e Só problemas) e, se marcado, um ZIP com os Words corrigidos.
+
+**Sem a coluna LOTE:** cada Word continua sendo conferido etiqueta por etiqueta; só não há a conferência "cada etiqueta no arquivo certo".
+
+**Reaproveitamento:** se você acrescentar um arquivo depois, os já conferidos não são refeitos. O botão **Limpar resultados** zera tudo.
 """)
 
     with st.expander("⏳ IP-BRI Pendentes", expanded=False):
         st.markdown("""
-Lista famílias do Sistema 5 que já têm processos/itens cadastrados, mas **ainda não têm um IP-BRI oficial vinculado**. Permite cadastrar manualmente esse IP-BRI assim que ele for emitido, associando à combinação CE-BRI + Família certa — sem precisar esperar o certificado PDF chegar pra vincular tudo.
+**O que faz:** acha as famílias do Sistema 5 (CE-BRI + Família) que **ainda não têm IP-BRI**, nem em certificado oficial nem em cadastro manual, e permite cadastrar o IP-BRI.
 
-Também existe um cadastro manual direto (CE-BRI + Família + IP-BRI), pra quando você já sabe o vínculo sem precisar navegar pela lista de pendentes.
+**Seções**
+- **Famílias pendentes:** tabela e CSV.
+- **Cadastrar IP-BRI de uma família pendente:** escolha a família e digite o IP-BRI (aceita "1550-26" e vira `IP-BRI-1550-26`).
+- **Cadastro manual direto:** CE-BRI + Família + IP-BRI.
+- **IP-BRI manuais já cadastrados:** tabela e CSV.
+- **Editar ou excluir:** altera o IP-BRI e a observação, ou exclui (a exclusão exige confirmação e a família volta para a lista de pendentes).
+
+**Regra:** o sistema **bloqueia o mesmo IP-BRI em outro vínculo**. O cadastro manual só liga CE-BRI + Família ao IP-BRI; não cria certificado nem itens.
 """)
 
     with st.expander("📊 Painel de Cobertura", expanded=False):
         st.markdown("""
-Visão geral hierárquica: quantos clientes, fábricas, famílias (tanto em Registros quanto em Sistema 5) e quantas famílias/IP-BRIs pendentes existem.
+**O que faz:** visão por cliente → fábrica → CE-BRI → família → itens.
 
-Permite navegar em cascata: escolhe um **Cliente** → filtra as **Fábricas** dele → filtra os **CE-BRIs** dessa fábrica → vê o **detalhamento por família** → e por fim os **itens específicos** de uma família escolhida. Serve pra enxergar rapidamente onde tem lacuna de cadastro (ex: uma fábrica sem nenhuma família com IP-BRI ainda).
+- **5 contadores:** Clientes, Fábricas, Famílias em Registros, Famílias no Sistema 5 e Pendentes de IP-BRI.
+- **Resumo por fábrica** e **Detalhamento por família**, com filtros em cascata (Cliente, Fábrica, CE-BRI). Cada família mostra o **status do IP-BRI: OFICIAL, MANUAL ou PENDENTE**.
+- **Itens de uma família:** lista os itens do **Sistema 5** da família escolhida.
+- Todas as tabelas têm botão de CSV.
 """)
 
     with st.expander("🔧 Correção de Códigos de Barras", expanded=False):
         st.markdown("""
-**O que faz:** audita códigos de barras que **podem** ter perdido um zero à esquerda (erro comum quando o Excel trata o código como número em vez de texto).
+**O que faz:** audita códigos que podem ter **perdido o zero à esquerda** (comum quando o Excel trata o código como número).
 
-**Critério de suspeita** (não corrige nada automaticamente, só sinaliza pra revisão manual):
-- Código com **menos de 13 dígitos**, ou
-- Código termina em **".0"** (sinal claro de que virou número float em algum momento e perdeu formatação)
+**Critério de suspeito:** código com **menos de 13 dígitos** ou terminado em **".0"**. Roda separado para o **Sistema 5** e para os **Certificados oficiais**, com CSV de suspeitos.
 
-Roda separadamente pro Sistema 5 e pros Certificados oficiais. Pra cada item suspeito, dá pra corrigir manualmente digitando o valor certo, ou aplicar "completar com zero à esquerda até X dígitos" (13, 14 ou 12) com um clique.
+**Como corrigir (item por item):** escolha o item e **digite o código correto** (8 a 14 dígitos) ou use **Completar com zero à esquerda até 13, 14 ou 12**.
 
-**Importante:** o sistema nunca corrige em massa sem confirmação — é sempre item por item, justamente para não arriscar alterar um código que só parece suspeito mas está correto.
+**Atenção:** cada clique **grava na hora e não tem desfazer**. O sistema nunca corrige em massa.
 """)
 
-    with st.expander("🏷️ Conferência de Etiquetas", expanded=True):
+    with st.expander("🔎 Qualidade das Descrições", expanded=False):
         st.markdown("""
-**O que faz:** confere automaticamente se as etiquetas do Word batem com os dados do Excel ORDER LIST, item por item.
+**O que faz:** confere a **ordem** das descrições (campo nome) dos itens do **Sistema 5**. Somente leitura: não altera nada.
 
-**Entradas:** um Excel (ORDER LIST) e um Word (com uma tabela por etiqueta).
+**Como usar:** escolha Cliente, Família e o máximo de registros, e clique em **Verificar agora**.
 
-**Como acha os dados no Excel:** procura o cabeçalho da tabela por **cor de preenchimento azul** (`#00CCFF` neon ou `#00B0F0` celeste), que é como as planilhas de fatura marcam a linha de cabeçalho de verdade (ignorando linhas de carta/fatura antes dela, tipo nome da fábrica, endereço, cliente etc). Se não achar nenhuma célula com essas cores, cai num plano B: procura a linha que contém o texto "REFERENCIA".
+**O que é conferido**
+- VARIADOS e SORTIDOS depois de PRODUZIDO POR.
+- MEDIDAS antes de PRODUZIDO POR e MECANISMO antes de MEDIDAS.
+- INDICATIVO antes de MECANISMO.
+- Presença de PRODUZIDO POR, MEDIDAS, MECANISMO, INDICATIVO e de RESTRITIVO ou SEM RESTRIÇÃO.
 
-**Checagens feitas por etiqueta (1 a 8):**
-1. **Marca** — compara texto da etiqueta com o Excel
-2. **Indicativo de idade** (ex: +3 ANOS) — compara com o que está no nome do item no Excel
-3. **Restritivo de idade** (ex: -3 ANOS) — idem
-4. **Imagem do chorão** — obrigatória se o produto é pra -3 anos; detecta pelo tamanho da imagem (~123×129px)
-5. **Imagem de pilha/bateria** — obrigatória se o nome do produto tem "PILHA"; detecta por tamanho de imagem PNG
-6. **Código de barras** — lê o código de dentro da imagem (formato EMF) da etiqueta e compara com o Excel
-7. **Número de registro** — lê o selo "Segurança/REGISTRO" (que é imagem, não texto) via OCR e compara com o Excel
-8. **Ortografia/erro de escrita** — verifica só os textos de ATENÇÃO, INDICAÇÃO, ADVERTÊNCIA e a linha de referência/nome; ignora dados do importador/CNPJ/SAC (informação do cliente, não é pra checar)
-
-**Resultado de cada checagem:**
-- ✅ verde = bateu
-- ❌ vermelho = divergência real
-- ⚠️ amarelo = "confira manualmente" — usado quando o sistema não tem certeza se é erro de verdade ou limitação da leitura automática (ver abaixo)
-
----
-#### 🔍 Código de barras — como funciona por trás
-- O código de barras na etiqueta vem como uma imagem em formato **EMF** (um formato vetorial do Windows).
-- O sistema converte **todos os EMFs da etiqueta de uma vez só** (uma única chamada ao LibreOffice pra tudo, não uma por etiqueta) — isso foi feito assim porque abrir o LibreOffice repetidamente é o passo mais lento do processo.
-- Depois de convertido pra PNG, usa a biblioteca `pyzbar` pra ler o código de barras de dentro da imagem.
-- Requer o **LibreOffice** instalado (o sistema procura automaticamente em: pasta local `C:\\LibreOfficePortable`, `Program Files`, ou o caminho de rede configurado — nessa ordem, priorizando sempre o mais rápido).
-
----
-#### 🔍 Número de registro (OCR) — como funciona por trás
-- O selo "Segurança / REGISTRO / Compulsório" é uma **imagem**, não texto — então não dá pra ler com regex, precisa de **OCR** (reconhecimento de texto em imagem), feito com **Tesseract**.
-- O sistema recorta só a região central da imagem (onde fica o número), amplia 4x, e testa várias versões: contraste normal, binarização (preto/branco), binarização invertida, e nitidez artificial (sharpen).
-- Pra cada versão, tenta ler com múltiplos modos do Tesseract (incluindo um modo restrito a só dígitos e `/`, mais preciso pra esse tipo de número curto) e com os dois motores do Tesseract (padrão e legado).
-- **Votação por maioria:** roda todas essas tentativas (primeiro só no recorte central; só cai pra imagem completa se o recorte não achar nada) e usa o valor que mais se repetiu entre elas, em vez de confiar na primeira leitura. No modo debug, aparece a distribuição de votos.
-- **Cache por imagem:** se a mesma imagem de selo aparece em várias etiquetas (comum quando o mesmo registro vale pra vários produtos/cores), o OCR só roda **uma vez** — as outras aproveitam o resultado já calculado.
-- **Limite físico:** a imagem do selo vem em resolução baixa (~438×198px) já embutida no Word. Nenhuma técnica de imagem "inventa" detalhe que não existe na imagem original — por isso ainda pode acontecer erro de leitura ocasional, principalmente confusão entre dígitos parecidos (8↔3, 0↔8, 1↔7).
-
----
-#### ⚠️ Avisos amarelos — o que significam
-O sistema distingue **erro real** (❌) de **possível limitação da leitura automática** (⚠️), pra você saber quando vale a pena olhar a etiqueta física antes de rejeitar:
-- **Registro com ⚠️:** o valor lido pela etiqueta difere do Excel em **exatamente 1 dígito** (mesmo tamanho, só um caractere diferente) — padrão típico de confusão de OCR. Confira a "Prova Real" antes de considerar erro de verdade.
-- **Ortografia com ⚠️:** encontrou uma palavra que não está no dicionário de português nem na lista de termos técnicos conhecidos nem no vocabulário do próprio item no Excel — pode ser erro de escrita real (ex: "APONT" por "APONTAR") ou um termo técnico novo que ainda não está na lista.
-
-Divergências que **não** se encaixam nesses padrões (ex: registro completamente diferente, marca errada) continuam como ❌ vermelho.
-
----
-#### 🔍 Prova Real — conferência manual
-Em cada etiqueta conferida, aparece um bloco **"Prova Real"** mostrando lado a lado, sem interpretação nenhuma:
-- Código de barras: valor do Excel × valor lido da etiqueta
-- Registro: valor do Excel × valor lido da etiqueta
-
-Serve pra você conferir os dados brutos com os próprios olhos, mesmo quando o sistema já deu ✅ ou ❌ — principalmente útil nos casos de ⚠️, onde a leitura automática tem menos certeza.
-
----
-#### 🐛 Modo debug
-Checkbox disponível na Conferência de Etiquetas. Quando ligado, mostra:
-- Caminho onde o LibreOffice e o Tesseract foram encontrados
-- Toda imagem embutida em cada etiqueta (nome do arquivo, extensão, tamanho, dimensões)
-- Cada tentativa de OCR (variante de imagem + modo de leitura + resultado bruto lido)
-- A distribuição de votos usada pra escolher o número de registro
-- Erros técnicos que normalmente ficam escondidos (ex: falha de conversão, biblioteca faltando)
-
-Deixa desligado no uso normal (deixa a tela mais limpa); liga só quando algo não bate e você quer entender o motivo.
+**Saída:** resumo por tipo de erro, detalhamento com filtro e relatório em Excel.
 """)
 
-    with st.expander("⚙️ Regras técnicas gerais (bastidores)", expanded=False):
+    with st.expander("💾 Backup e segurança dos dados", expanded=False):
         st.markdown("""
-- **LibreOffice e Tesseract são localizados automaticamente**, testando (em ordem): PATH do sistema, `Program Files`, cópia local em pasta específica, e por último caminho de rede (mais lento, usado só se não achar nada local).
-- **Excel `.xls` legado:** se o arquivo não abrir com a biblioteca padrão (openpyxl, que só lê `.xlsx`), o sistema converte automaticamente pra `.xlsx` via LibreOffice antes de processar.
-- **Cabeçalho do Excel (Conferência de Etiquetas e Geração):** detectado pela cor azul de preenchimento (`#00CCFF` neon ou `#00B0F0` celeste) nas primeiras 30 linhas; se não achar, cai pro método antigo (procurar o texto "REFERENCIA").
-- **Cache de OCR e conversão em lote:** otimizações feitas pra reduzir o tempo de processamento sem perder precisão — a lógica de comparação em si não muda, só evita repetir trabalho em cima da mesma imagem.
-- **Todas as tabelas do banco** (`certificados`, `itens`, `registros`, `sistema5_itens`, `sistema5_arquivos`, `sistema5_clientes`, `sistema5_fabricas`, `historico_alteracoes`, `ip_bri_familias`) ficam no mesmo arquivo SQLite (`certificados.db`), o que é o que possibilita os backups/restaurações completas pelo menu lateral.
+O banco de dados é o arquivo **`certificados.db`**, na pasta do sistema. Os dados ficam salvos nele.
+
+- **Gerar backup:** menu lateral → **⬇️ GERAR E BAIXAR BACKUP ZIP** → **💾 Baixar backup gerado**. O ZIP traz o banco (`backup_db/certificados_...db`), planilhas CSV (banco completo, registros, certificados, itens, histórico) e um LEIA-ME.
+- **Restaurar:** menu lateral → **Restaurar backup** → envie o arquivo **`.db`** (extraia do ZIP) e confirme. **Isso substitui o banco inteiro.** As telas Certificados e Registros também têm importar/baixar o `.db`.
+- **Boa prática:** gerar o backup no fim do dia e guardar em local seguro. Depois das 18h o menu lembra disso.
+""")
+
+    with st.expander("⚙️ Regras técnicas gerais", expanded=False):
+        st.markdown("""
+- **LibreOffice e Tesseract** são localizados automaticamente (PATH, Program Files, pasta local do sistema).
+- **Excel `.xls` antigo** é convertido para `.xlsx` quando necessário.
+- **Cabeçalhos de Excel:** achados pela cor azul (`#00CCFF` / `#00B0F0`) ou pelo texto (REFERENCIA, FAMILIA...). A cor das células de dados não é usada.
+- **Conversão de selos e códigos de barras:** usam o LibreOffice e guardam o resultado em cache para não repetir trabalho.
+- **Todas as tabelas** (certificados, itens, registros, Sistema 5, histórico, IP-BRI manuais, clientes e textos de etiqueta, modelos de selo, assets) ficam no mesmo arquivo SQLite, o que permite o backup e a restauração completos.
 """)
