@@ -89,6 +89,12 @@ html, body, [class*="css"] { font-family: 'Inter', sans-serif !important; }
 /* ===== Esconde o botão "Deploy" do Streamlit (apresentação limpa) ===== */
 [data-testid="stAppDeployButton"], [data-testid="stDeployButton"], .stDeployButton { display: none !important; }
 
+/* ===== Cards da tela Início ===== */
+.home-card-t { font-size: 16px; font-weight: 700; color: #0F172A; margin-bottom: 4px; }
+.home-card-d { font-size: 12.5px; color: #64748B; line-height: 1.5; margin-bottom: 8px; }
+ul.home-card-ul { margin: 0 0 6px 0; padding-left: 18px; }
+ul.home-card-ul li { font-size: 12.5px; color: #475569; line-height: 1.55; margin-bottom: 2px; }
+
 /* ===== Upload na barra lateral escura: botão e texto legíveis ===== */
 [data-testid="stSidebar"] [data-testid="stFileUploaderDropzone"] {
     background: rgba(255,255,255,0.06) !important;
@@ -9551,7 +9557,7 @@ if _is_active("inicio"):
         banco_vazio = True
 
     status_html = (
-        '<div class="status-badge empty">⚠️ Banco vazio — siga o fluxo abaixo para começar</div>'
+        '<div class="status-badge empty">⚠️ Banco ainda vazio — use os cards abaixo para começar</div>'
         if banco_vazio else
         '<div class="status-badge ok">✅ Banco com dados. Pronto para uso</div>'
     )
@@ -9642,180 +9648,108 @@ body {{ font-family: 'Inter', sans-serif; background: #F8FAFC; color: #1E293B; p
 
 {status_html}
 
-<div class="section-title">Fluxo de trabalho</div>
-
-<div class="flow">
-  <div class="flow-card"><div class="flow-step">Passo 1</div><div class="flow-icon">📋</div><div class="flow-name">Registros</div><div class="flow-desc">Cadastre fábricas, CE-BRI, famílias e números de registro (Excel).</div></div>
-  <div class="flow-arrow">→</div>
-  <div class="flow-card"><div class="flow-step">Passo 2</div><div class="flow-icon">📄</div><div class="flow-name">Certificados e Sistema 5</div><div class="flow-desc">Envie os PDFs IP-BRI e os processos ainda sem certificado.</div></div>
-  <div class="flow-arrow">→</div>
-  <div class="flow-card"><div class="flow-step">Passo 3</div><div class="flow-icon">✅</div><div class="flow-name">Confirmação</div><div class="flow-desc">Preencha o Excel de confirmação automaticamente a partir do banco.</div></div>
-  <div class="flow-arrow">→</div>
-  <div class="flow-card"><div class="flow-step">Passo 4</div><div class="flow-icon">🏷️</div><div class="flow-name">Etiquetas</div><div class="flow-desc">Gere as etiquetas em Word e confira antes de enviar ao cliente.</div></div>
-</div>
-
-<div class="section-title">O que cada tela faz</div>
-
-<div class="group-title">Certificados e XML</div>
-<div class="ref-grid">
-  <div class="ref-card">
-    <h4>📄 PDF → XML</h4>
-    <ul>
-      <li>Lê o certificado IP-BRI (PDF) e extrai os itens</li>
-      <li>Gera 3 XMLs (vírgula, ponto, sem caractere)</li>
-      <li>Salva no banco com histórico ao enviar o PDF</li>
-      <li>Ignora REV menor ou igual à do banco</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>⚡ XML Rápido</h4>
-    <ul>
-      <li>Certificados INNAC, um ou vários PDFs</li>
-      <li>Não grava nada no banco</li>
-      <li>Confere itens extraídos × declarados</li>
-      <li>ZIP por PDF ou de todos de uma vez</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>🗄️ Banco de Certificados</h4>
-    <ul>
-      <li>Busca item por referência ou código de barras</li>
-      <li>Itens repetidos e filtro por marca</li>
-      <li>Histórico de alterações por IP-BRI</li>
-      <li>Exporta CSV e faz backup do banco</li>
-    </ul>
-  </div>
-</div>
-<div class="group-title">Cadastros, consultas e confirmação</div>
-<div class="ref-grid">
-  <div class="ref-card">
-    <h4>📋 Registros</h4>
-    <ul>
-      <li>Importa o Excel de registros (cada aba = uma fábrica)</li>
-      <li>Substituir tudo ou Mesclar só o que é novo</li>
-      <li>Edita registro e endereço sem reenviar o Excel</li>
-      <li>Sincroniza endereços com o Sistema 5</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>📦 Sistema 5</h4>
-    <ul>
-      <li>Processos ainda sem certificado oficial</li>
-      <li>Excels ou ZIP; IP, tipo e data vêm do nome do arquivo</li>
-      <li>Tela de revisão antes de salvar</li>
-      <li>Consultado primeiro pela Confirmação</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>🔍 Pesquisa Avançada</h4>
-    <ul>
-      <li>IP-BRI → registro e fábrica</li>
-      <li>Registro → IP-BRI</li>
-      <li>Busca por "começa com"</li>
-      <li>Baixa o resultado em CSV</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>✅ Confirmação</h4>
-    <ul>
-      <li>Verde = referência, amarelo = campo, azul = cabeçalho</li>
-      <li>Busca no Sistema 5 e depois nos certificados</li>
-      <li>Avisa referências não encontradas e códigos divergentes</li>
-      <li>Baixa pelo navegador ou salva direto no PC</li>
-    </ul>
-  </div>
-</div>
-<div class="group-title">Etiquetas e descrições</div>
-<div class="ref-grid">
-  <div class="ref-card">
-    <h4>🎨 Gerar Etiquetas</h4>
-    <ul>
-      <li>Word com selo, código de barras e textos</li>
-      <li>Registro lido da coluna REGISTRO do Excel</li>
-      <li>Opção Conta e ordem (IN SFR 1.861/2018)</li>
-      <li>Cadastros: clientes, selos, textos, logos e imagens</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>🗂️ Gerar por Lote</h4>
-    <ul>
-      <li>Um Excel com coluna LOTE gera um Word por lote</li>
-      <li>Coluna SELO escolhe o selo de cada etiqueta</li>
-      <li>Baixa todos os Words em um ZIP</li>
-      <li>Lote impresso na etiqueta = data (ex.: 202612)</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>🏷️ Conferir Etiquetas</h4>
-    <ul>
-      <li>Compara Word × Excel: marca, idade, chorão, pilha, código de barras, registro, data e peças</li>
-      <li>Lê código de barras e registro por OCR</li>
-      <li>✅ ok, ⚠️ conferir, ❌ erro, com prova real</li>
-      <li>Gera Word corrigido quando possível</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>📑 Conferir em Lote</h4>
-    <ul>
-      <li>Vários Word de uma vez contra o Excel</li>
-      <li>Com a coluna LOTE: cada Word tem as etiquetas do seu lote?</li>
-      <li>Resumo por arquivo e relatório em Excel</li>
-      <li>Reaproveita arquivos já conferidos</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>✍️ Gerar Descrições</h4>
-    <ul>
-      <li>Descrição técnica no padrão do banco (máx. 200 caracteres)</li>
-      <li>Por foto (IA), template manual, lote sem IA ou planilha</li>
-      <li>Sugere cliente, fábrica e família</li>
-      <li>Produto não reconhecido fica [REVISAR]</li>
-    </ul>
-  </div>
-</div>
-<div class="group-title">Análise e correções</div>
-<div class="ref-grid">
-  <div class="ref-card">
-    <h4>⏳ IP-BRI Pendentes</h4>
-    <ul>
-      <li>Famílias do Sistema 5 sem IP-BRI</li>
-      <li>Cadastro manual do IP-BRI</li>
-      <li>Bloqueia IP-BRI repetido</li>
-      <li>Edita e exclui cadastros manuais</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>📊 Cobertura</h4>
-    <ul>
-      <li>Clientes, fábricas, famílias e pendências</li>
-      <li>Detalhe por família: OFICIAL, MANUAL ou PENDENTE</li>
-      <li>Itens de cada família (Sistema 5)</li>
-      <li>CSV de cada tabela</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>🔧 Correção Códigos</h4>
-    <ul>
-      <li>Códigos que perderam o zero à esquerda</li>
-      <li>Corrige item a item</li>
-      <li>Grava na hora, sem desfazer</li>
-      <li>Sistema 5 e certificados oficiais</li>
-    </ul>
-  </div>
-  <div class="ref-card">
-    <h4>🔎 Qualidade Desc.</h4>
-    <ul>
-      <li>Confere a ordem das descrições do Sistema 5</li>
-      <li>Resumo por tipo de erro</li>
-      <li>Baixa relatório em Excel</li>
-      <li>Somente leitura: não altera o banco</li>
-    </ul>
-  </div>
-</div>
-
 </body>
 </html>
-""", height=1960, scrolling=False)
+""", height=300, scrolling=False)
+
+    st.markdown("#### O que cada tela faz")
+    st.caption("Clique em **Abrir** para ir direto à tela. O guia completo, com todas as regras, está em **Funcionalidades**.")
+
+    _CARDS_INICIO = [
+        ("Certificados e XML", [
+            ("pdf_xml", "📄", "PDF → XML",
+             "Pega o certificado IP-BRI em PDF e entrega o XML pronto para importar, já guardando o certificado no banco.",
+             ["Lê os itens e os dados do certificado (IP-BRI, CE-BRI, REV)", "Gera 3 XMLs: vírgula, ponto e sem caractere",
+              "Ao enviar o PDF, grava ou atualiza o banco, com histórico", "Ignora o PDF se a REV for menor ou igual à do banco"]),
+            ("xml_rapido", "⚡", "XML Rápido",
+             "Gera XML de certificados INNAC, vários PDFs de uma vez, sem mexer no banco.",
+             ["Aceita um ou vários PDFs", "Confere itens extraídos × declarados no PDF",
+              "Baixa um ZIP por PDF ou um ZIP com todos", "Não grava nada no banco"]),
+            ("certificados", "🗄️", "Certificados",
+             "Consulta e organiza o banco de certificados.",
+             ["Busca item por referência ou código de barras", "Mostra itens repetidos e filtra por marca",
+              "Histórico de alterações por IP-BRI", "Exporta CSV e faz backup do banco"]),
+        ]),
+        ("Cadastros, consulta e confirmação", [
+            ("registros", "📋", "Registros",
+             "Guarda o número de registro de cada fábrica e família (CE-BRI + Família).",
+             ["Importa o Excel de registros: cada aba é uma fábrica", "Substituir tudo ou Mesclar só o que é novo",
+              "Edita registro e endereço sem reenviar o Excel", "Sincroniza endereços com o Sistema 5"]),
+            ("sistema5", "📦", "Sistema 5",
+             "Guarda os processos que ainda não têm certificado oficial.",
+             ["Envia Excels ou um ZIP com vários processos", "IP, tipo e data são lidos do nome do arquivo",
+              "Tela de revisão antes de salvar", "A Confirmação consulta o Sistema 5 primeiro"]),
+            ("pesquisa", "🔍", "Pesquisa",
+             "Consulta rápida entre IP-BRI e número de registro.",
+             ["IP-BRI → registro, fábrica e endereço", "Registro → IP-BRI e fabricante",
+              "Busca por \"começa com\"", "Baixa o resultado em CSV"]),
+            ("confirmacao", "✅", "Confirmação",
+             "Preenche sozinho o Excel de confirmação, buscando os dados no banco.",
+             ["Verde = referência, amarelo = campo a preencher, azul = cabeçalho", "Busca primeiro no Sistema 5, depois nos certificados",
+              "Avisa referências não encontradas e códigos divergentes", "Baixa pelo navegador ou salva direto no PC"]),
+        ]),
+        ("Etiquetas e descrições", [
+            ("gerar_descricoes", "✍️", "Gerar Descrições",
+             "Cria a descrição técnica do produto no padrão do banco (até 200 caracteres).",
+             ["Por foto (IA), template manual, lote sem IA ou planilha", "Sugere cliente, fábrica e família",
+              "Aplica a ordem padrão dos campos e abrevia se passar de 200", "Produto não reconhecido fica marcado [REVISAR]"]),
+            ("gerar_etiquetas", "🎨", "Gerar Etiquetas",
+             "Monta as etiquetas em Word a partir do Excel.",
+             ["Selo, código de barras e textos de cada produto", "Registro lido da coluna REGISTRO do Excel",
+              "Opção Conta e ordem (aviso da IN SFR 1.861/2018)", "Cadastros na própria tela: clientes, selos, textos e imagens"]),
+            ("gerar_lote", "🗂️", "Gerar por Lote",
+             "Divide um Excel grande em um Word por lote.",
+             ["Usa a coluna LOTE para separar os arquivos", "Coluna SELO escolhe o selo de cada etiqueta",
+              "Baixa todos os Words em um ZIP", "O lote impresso na etiqueta é a data (ex.: 202612)"]),
+            ("etiquetas", "🏷️", "Conferir Etiquetas",
+             "Confere se o Word da etiqueta bate com o Excel antes de enviar ao cliente.",
+             ["Marca, idade, chorão, pilha, código de barras, registro, data e peças", "Lê o código de barras e o registro direto da imagem",
+              "✅ certo, ⚠️ conferir, ❌ erro, com prova real lado a lado", "Gera um Word corrigido quando possível"]),
+            ("etiquetas_lote", "📑", "Conferir em Lote",
+             "Confere vários Word de uma vez contra o Excel.",
+             ["Mesmas regras da Conferir Etiquetas", "Com a coluna LOTE: cada Word tem as etiquetas do seu lote?",
+              "Resumo por arquivo e relatório em Excel", "Reaproveita arquivos já conferidos"]),
+        ]),
+        ("Análise e correções", [
+            ("pendentes", "⏳", "IP-BRI Pendentes",
+             "Mostra as famílias do Sistema 5 que ainda não têm IP-BRI e deixa cadastrar.",
+             ["Cadastro de IP-BRI por família ou direto", "Bloqueia IP-BRI repetido",
+              "Edita e exclui cadastros manuais", "Baixa a lista em CSV"]),
+            ("cobertura", "📊", "Cobertura",
+             "Visão geral: quantos clientes, fábricas, famílias e pendências existem.",
+             ["Resumo por fábrica", "Detalhe por família: OFICIAL, MANUAL ou PENDENTE",
+              "Itens de cada família (Sistema 5)", "CSV de cada tabela"]),
+            ("correcao", "🔧", "Correção Códigos",
+             "Encontra códigos de barras que perderam o zero à esquerda.",
+             ["Lista suspeitos: menos de 13 dígitos ou terminando em .0", "Corrige item a item (digitando ou completando com zero)",
+              "Grava na hora, sem desfazer", "Roda no Sistema 5 e nos certificados"]),
+            ("qualidade_desc", "🔎", "Qualidade Desc.",
+             "Confere se as descrições do Sistema 5 estão na ordem padrão.",
+             ["Aponta o que está fora de ordem ou faltando", "Resumo por tipo de erro",
+              "Baixa relatório em Excel", "Somente leitura: não altera o banco"]),
+        ]),
+        ("Ajuda", [
+            ("funcionalidades", "📘", "Funcionalidades",
+             "O guia completo do sistema: o que cada tela faz e as regras que ela aplica.",
+             ["Passo a passo de cada tela", "Regras de conferência (pilha, chorão, data, peças...)",
+              "Como fazer e restaurar o backup", "Requisitos técnicos (LibreOffice e Tesseract)"]),
+        ]),
+    ]
+    for _titulo_grupo, _cards in _CARDS_INICIO:
+        st.markdown(f"**{_titulo_grupo}**")
+        for _i0 in range(0, len(_cards), 3):
+            _linha = _cards[_i0:_i0 + 3]
+            _cols_c = st.columns(3)
+            for _col_c, (_pg, _ic, _nome, _resumo, _funcs) in zip(_cols_c, _linha):
+                with _col_c:
+                    with st.container(border=True):
+                        st.markdown(f'<div class="home-card-t">{_ic} {_nome}</div>', unsafe_allow_html=True)
+                        st.markdown(f'<div class="home-card-d">{_resumo}</div>', unsafe_allow_html=True)
+                        st.markdown('<ul class="home-card-ul">' + "".join(f"<li>{_f}</li>" for _f in _funcs) + "</ul>",
+                                    unsafe_allow_html=True)
+                        if st.button("Abrir ▸", key=f"home_abrir_{_pg}", use_container_width=True):
+                            st.session_state["pagina_ativa"] = _pg
+                            st.rerun()
 
     st.divider()
 
@@ -19540,13 +19474,6 @@ if _is_active("funcionalidades"):
         st.markdown("""
 O **C XML BR Engine** reúne, em um só lugar, o trabalho com certificados **IP-BRI**, registros de fábricas, XML, confirmações, descrições técnicas e **etiquetas** (gerar e conferir).
 
-**Fluxo de trabalho recomendado**
-1. **📋 Registros** — cadastre as fábricas, CE-BRI, famílias e números de registro.
-2. **📄 PDF → XML / 📦 Sistema 5** — envie os certificados IP-BRI (PDF) e os processos ainda sem certificado.
-3. **✅ Confirmação** — preencha automaticamente o Excel de confirmação a partir do banco.
-4. **🎨 Gerar Etiquetas** (ou **🗂️ Gerar por Lote**) — gere os Words das etiquetas.
-5. **🏷️ Conferir Etiquetas** (ou **📑 Conferir em Lote**) — confira cada etiqueta contra o Excel antes de enviar ao cliente.
-
 **Menu lateral, por grupo**
 - **Principal:** Início, PDF → XML, XML Rápido, Certificados, Registros
 - **Operações:** Confirmação, Pesquisa, Sistema 5, Gerar Descrições
@@ -19559,7 +19486,7 @@ O **C XML BR Engine** reúne, em um só lugar, o trabalho com certificados **IP-
 
     with st.expander("🏠 Início", expanded=False):
         st.markdown("""
-Tela de abertura. Mostra **quatro contadores** do banco (Certificados, Itens, Registros e Itens do Sistema 5), o **fluxo de trabalho**, uma **referência rápida de todas as telas** e as instruções de backup.
+Tela de abertura. Mostra **quatro contadores** do banco (Certificados, Itens, Registros e Itens do Sistema 5), um **card para cada tela** (o que ela é, as principais funções e o botão **Abrir**, que leva direto a ela) e as instruções de backup.
 """)
 
     with st.expander("📄 PDF → XML", expanded=False):
