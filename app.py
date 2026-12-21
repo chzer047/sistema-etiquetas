@@ -822,6 +822,11 @@ def normalizar_hifens_ref(valor):
     return texto
 
 
+def _referencia_do_modelo(modelo):
+    """Parte do MODELO antes de ' - ' (a referência de fato). Ex.: 'LU4542-3 - BRINQUEDO X' -> 'LU4542-3'."""
+    return re.split(r"\s+-\s+", normalizar_hifens_ref(modelo), maxsplit=1)[0].strip()
+
+
 def modelo_corresponde_referencia_exata(modelo_banco, ref_busca, filtro_rigoroso=False):
     """
     Verifica se um modelo do banco corresponde à referência buscada.
@@ -835,6 +840,11 @@ def modelo_corresponde_referencia_exata(modelo_banco, ref_busca, filtro_rigoroso
     if not modelo or not ref:
         return False
     if modelo == ref:
+        return True
+    # No banco o modelo vem como "REFERÊNCIA - DESCRIÇÃO" (ex.: "LU4542 - BRINQUEDO ...").
+    # Se a parte antes do " - " é exatamente a referência buscada, é o item certo
+    # (antes, o filtro rigoroso recusava até esse caso por causa do espaço antes do hífen).
+    if _referencia_do_modelo(modelo) == ref:
         return True
     if not modelo.startswith(ref):
         return False
@@ -868,7 +878,7 @@ def filtrar_resultado_por_referencia_exata(df, ref_busca):
     if not col_modelo:
         return pd.DataFrame()
 
-    return df[
+    filtrado = df[
         df[col_modelo].apply(
             lambda modelo: modelo_corresponde_referencia_exata(
                 modelo, ref_busca,
@@ -876,6 +886,16 @@ def filtrar_resultado_por_referencia_exata(df, ref_busca):
             )
         )
     ].copy()
+
+    # Referência exata vem primeiro: "LU4542" ganha de "LU4542-3", mesmo que o -3 seja
+    # mais recente. Dentro de cada grupo a ordem original (data do processo) é mantida.
+    if len(filtrado) > 1:
+        ref_n = normalizar_hifens_ref(ref_busca)
+        exato = filtrado[col_modelo].apply(lambda m: _referencia_do_modelo(m) == ref_n)
+        if exato.any() and not exato.all():
+            filtrado = pd.concat([filtrado[exato], filtrado[~exato]], ignore_index=True)
+
+    return filtrado
 
 
 
@@ -2749,8 +2769,15 @@ def normalizar_cabecalho(valor):
 
 
 
-@st.cache_data(ttl=60, show_spinner=False)
 def buscar_candidatos_confirmacao(valor_ref):
+    """Envoltório: inclui o 'Filtro rigoroso' na chave do cache (ver buscar_item_sistema5_confirmacao)."""
+    return _buscar_candidatos_confirmacao_cache(
+        valor_ref, bool(st.session_state.get("filtro_referencia_rigoroso", False))
+    )
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _buscar_candidatos_confirmacao_cache(valor_ref, filtro_rig=False):
     """
     Retorna TODOS os candidatos únicos para uma referência.
     Se houver mais de 1 modelo distinto, o usuário precisa escolher.
@@ -8364,8 +8391,21 @@ def salvar_inclusao_sistema5(categoria, cliente_base, fabrica, ce_bri, endereco_
     return total
 
 
-@st.cache_data(ttl=60, show_spinner=False)
 def buscar_item_sistema5_confirmacao(valor_ref, _debug_ref=None):
+    """Envoltório: o resultado depende do 'Filtro rigoroso', então o valor do filtro
+    entra na chave do cache (antes, ligar/desligar o filtro devolvia o resultado
+    antigo guardado por até 60 s)."""
+    return _buscar_item_sistema5_confirmacao_cache(
+        valor_ref, _debug_ref, bool(st.session_state.get("filtro_referencia_rigoroso", False))
+    )
+
+
+# mantém o .clear() que o resto do app já usa nesta função
+buscar_item_sistema5_confirmacao.clear = lambda: _buscar_item_sistema5_confirmacao_cache.clear()
+
+
+@st.cache_data(ttl=60, show_spinner=False)
+def _buscar_item_sistema5_confirmacao_cache(valor_ref, _debug_ref=None, filtro_rig=False):
     """_debug_ref: se igual a valor_ref (após limpeza), imprime diagnóstico
     detalhado de cada etapa da busca — usado para investigar por que uma
     referência específica está trazendo o processo errado."""
@@ -8490,7 +8530,7 @@ def buscar_item_sistema5_confirmacao(valor_ref, _debug_ref=None):
             ),
             axis=1
         )
-        resultado = resultado.sort_values("_ord", ascending=False).drop(columns=["_ord"])
+        resultado = resultado.sort_values("_ord", ascending=False, kind="mergesort").drop(columns=["_ord"])
 
     # Valida que o modelo encontrado realmente corresponde à referência
     if not resultado.empty:
