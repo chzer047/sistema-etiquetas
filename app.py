@@ -4837,11 +4837,44 @@ def _largura_texto_cm(texto, tam_pt, negrito=False):
     return f.getlength(texto) / 100.0 * tam_pt / 28.35
 
 
+def _proteger_quebras(texto):
+    """Evita quebra de linha NO MEIO de CEP e CNPJ: se não couber, o dado inteiro vai para a linha
+    de baixo. Usa espaço não separável (\xa0) depois de 'CEP:'/'CNPJ:' e hífen não separável
+    (\u2011, que _hifen_fixo_no_paragrafo troca por <w:noBreakHyphen/>) dentro do número."""
+    t = str(texto)
+    t = re.sub(r'(CEP:?)[ \xa0]*(\d{2}\.?\d{3})-(\d{3})', lambda m: f"{m.group(1)}\xa0{m.group(2)}\u2011{m.group(3)}", t, flags=re.IGNORECASE)
+    t = re.sub(r'(CNPJ:?)[ \xa0]*(\d{2}\.\d{3}\.\d{3}/\d{4})-(\d{2})', lambda m: f"{m.group(1)}\xa0{m.group(2)}\u2011{m.group(3)}", t, flags=re.IGNORECASE)
+    return t
+
+
+def _hifen_fixo_no_paragrafo(par):
+    """Troca o caractere \u2011 dos runs por <w:noBreakHyphen/> (hífen que o Word não quebra, na mesma fonte)."""
+    from docx.oxml.ns import qn as _q
+    from docx.oxml import OxmlElement as _Ox
+    for run in par.runs:
+        r = run._r
+        for t in list(r.findall(_q('w:t'))):
+            if t.text and '\u2011' in t.text:
+                partes = t.text.split('\u2011')
+                pos = list(r).index(t)
+                r.remove(t)
+                novos = []
+                for k, parte in enumerate(partes):
+                    if parte:
+                        nt = _Ox('w:t'); nt.text = parte; nt.set(_q('xml:space'), 'preserve'); novos.append(nt)
+                    if k < len(partes) - 1:
+                        novos.append(_Ox('w:noBreakHyphen'))
+                for j, n in enumerate(novos):
+                    r.insert(pos + j, n)
+
+
 def _contar_linhas(texto, tam_pt, largura_cm, negrito=False, prefixo_tam=None, largura_inicio_cm=None, linhas_inicio=0):
     """Quantas linhas o texto ocupa numa largura (quebra por palavra, como o Word). None se não souber medir.
     prefixo_tam: a 1ª palavra (ex: 'ATENÇÃO:') sai em negrito nesse tamanho.
     largura_inicio_cm/linhas_inicio: as primeiras linhas são mais estreitas (imagem flutuante ao lado)."""
-    palavras = re.sub(r'\*\*', '', str(texto)).split()
+    # separa só em espaço comum: NBSP (\xa0) e hífen fixo (\u2011) mantêm a palavra inteira, como no Word
+    palavras = [w.replace('\xa0', ' ').replace('\u2011', '-')
+                for w in re.split(r'[ \t\r\n]+', re.sub(r'\*\*', '', str(texto)).strip()) if w]
     if not palavras:
         return 1
     esp = _largura_texto_cm(" ", tam_pt, negrito)
@@ -5127,6 +5160,7 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
         )
 
     def add_linha(cell, texto, tam=TAM_CORPO, bold_prefix=None, center=False, bold_all=False):
+        texto = _proteger_quebras(texto)
         pp = cell.add_paragraph()
         pp.paragraph_format.space_after = _Pt(0)
         pp.paragraph_format.space_before = _Pt(0)
@@ -5137,6 +5171,7 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
             r2 = pp.add_run(texto); _fmt(r2, tam)
         else:
             r = pp.add_run(texto); _fmt(r, tam, bold=bold_all)
+        _hifen_fixo_no_paragrafo(pp)
         return pp
 
     if dados.get('solicitante_razao'):
@@ -5283,17 +5318,21 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
                      f"Quantidade: {dados['quantidade']}",
                      f"Data de Fabricação: {dados['data_fabricacao']} / Lote: {dados['lote']}",
                      "Data de validade: Indeterminado", f"SAC: {dados['sac']}"]
-        _h_esq = (ALT_SELO if selo_png else 0.3) + sum(_n_lin(_t, 43) for _t in _lin_esq) * 0.284 + 0.12
+        _h_esq = (ALT_SELO if selo_png else 0.3) + sum(_n_lin(_proteger_quebras(_t), 43) for _t in _lin_esq) * 0.284 + 0.12
         if dados.get('conta_e_ordem'):
             _h_esq += _n_lin(_TEXTO_CONTA_E_ORDEM, 52, 6) * 0.243 + 0.07
         _altura_base = altura_linha_cm or 5.74
         # a linha nunca é menor que altura_linha_cm; da altura extra da esquerda uso só metade (margem de segurança)
-        _orcamento = _altura_base + 0.5 * max(0.0, _h_esq - _altura_base) - 0.10
+        _orcamento = _altura_base + 0.8 * max(0.0, _h_esq - _altura_base) - 0.12
         _folga = _orcamento - _h_dir
-        if _folga > 0.6:  # só quando a coluna está realmente vazia; etiqueta já cheia não muda
-            _gap_ref_cm = min(0.40, _folga * 0.25)
-            _gap_barras_cm = min(0.40, _folga * 0.25)
-            _alt_barras_final = ALT_BARRAS + min(0.75, max(0.0, _folga - _gap_ref_cm - _gap_barras_cm))
+        if _folga > 0.5:  # só quando a coluna está realmente vazia; etiqueta já cheia não muda
+            # 1º o código de barras cresce (até +30%); o resto da folga vira respiro igual
+            # antes do nome do produto e antes do código de barras (antes sobrava vazio embaixo).
+            _cresc_barras = min(0.75, _folga * 0.45)
+            _resto = max(0.0, _folga - _cresc_barras)
+            _gap_ref_cm = min(0.80, _resto * 0.45)
+            _gap_barras_cm = min(0.80, _resto * 0.45)
+            _alt_barras_final = ALT_BARRAS + _cresc_barras
 
     pref = _cell_ref_barras.add_paragraph()
     pref.alignment = _alinhamento_ref_barras
