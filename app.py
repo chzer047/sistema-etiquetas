@@ -3683,11 +3683,18 @@ def detectar_chorao_18m(nome, tem_corda=False):
 
 def separar_referencia_nome(texto_referencia):
     """Separa 'KK-1827 - BRINQUEDO MÓBILE DE PLÁSTICO' em:
-    ('KK-1827', 'BRINQUEDO MÓBILE DE PLÁSTICO'). Limpa apóstrofo inicial."""
+    ('KK-1827', 'BRINQUEDO MÓBILE DE PLÁSTICO'). Limpa apóstrofo inicial.
+    Também separa referências COM ESPAÇO ('TY 2701 - BRINQUEDO ...'): antes, nesse caso o
+    texto inteiro virava 'referência' e a etiqueta saía com ' - ' sobrando no final."""
     if not texto_referencia:
         return "", ""
-    txt = str(texto_referencia).strip().lstrip("'\"`´").strip()
+    txt = str(texto_referencia).replace("\xa0", " ").strip().lstrip("'\"`´").strip()
+    txt = re.sub(r"\s+", " ", txt)
+    txt = re.sub(r"(?:\s+-)+\s*$", "", txt)  # ' -' solto no fim (sobra de planilha)
     m = re.match(r'^([A-Z0-9][\w\-]*)\s*-\s*(.+)$', txt, re.IGNORECASE)
+    if m:
+        return m.group(1).strip(), m.group(2).strip()
+    m = re.match(r'^(.+?)\s+-\s+(.+)$', txt)  # referência com espaço: separa no primeiro ' - '
     if m:
         return m.group(1).strip(), m.group(2).strip()
     return txt, ""
@@ -5260,7 +5267,7 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
             _nl = _n_lin(_bl, 36, TAM_CORPO, False, TAM_PREFIXO,
                          (_LARG_TXT - 1.0) if _com_chorao else None, 3)
             _h_dir += 0.345 + (_nl - 1) * 0.284 + 0.035
-        _h_dir += (0.106 + _n_lin(f"{dados['referencia']} - {dados['nome_curto']}", 30, TAM_REF, True) * 0.325
+        _h_dir += (0.106 + _n_lin((f"{dados['referencia']} - {dados['nome_curto']}" if dados['nome_curto'] else dados['referencia']), 30, TAM_REF, True) * 0.325
                    + 0.284 + 0.07 + ALT_BARRAS)
 
         _lin_esq = []
@@ -5292,7 +5299,7 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
     pref.alignment = _alinhamento_ref_barras
     pref.paragraph_format.space_before = _Pt(3 + _gap_ref_cm * 28.35)
     pref.paragraph_format.space_after = _Pt(0)
-    rref = pref.add_run(f"{dados['referencia']} - {dados['nome_curto']}")
+    rref = pref.add_run(f"{dados['referencia']} - {dados['nome_curto']}" if dados['nome_curto'] else f"{dados['referencia']}")
     _fmt(rref, TAM_REF, bold=True)
 
     pmarca = _cell_ref_barras.add_paragraph()
