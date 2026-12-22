@@ -5423,6 +5423,30 @@ CATEGORIAS_POR_TIPO_ETIQUETA = {
 }
 
 
+def adicionar_texto_bolinha(textos_dir, item, tipo, textos_por_chave, idade_fmt):
+    """Regra BOLINHA: o item que tem a palavra BOLINHA mantém a ATENÇÃO normal e recebe, logo depois
+    dela, o texto de bolinha cadastrado (do próprio tipo ou, se não houver, do Padrão)."""
+    if not item_tem_bolinha(item):
+        return textos_dir
+    titulo, do_padrao = achar_titulo_bolinha(tipo)
+    if not titulo:
+        return textos_dir
+    conteudo = textos_por_chave.get(('padrao' if do_padrao else tipo, 'ATENÇÃO', titulo))
+    if not conteudo:
+        return textos_dir
+    conteudo = preencher_idade_no_texto(conteudo, idade_fmt)
+    if conteudo in textos_dir:  # já escolhido à mão na própria ATENÇÃO: não repete
+        return textos_dir
+    blocos = list(textos_dir)
+    pos = 0
+    for i, b in enumerate(blocos):
+        if re.sub(r'^\*+', '', str(b).strip()).upper().startswith('ATENÇÃO'):
+            pos = i + 1
+            break
+    blocos.insert(pos, conteudo)
+    return blocos
+
+
 def _montar_textos_direita(tipo, idade_formatada, titulos_escolhidos, textos_por_chave, idade_restritivo_fmt=None):
     """Monta a lista de blocos de texto do lado direito conforme o tipo de etiqueta.
     titulos_escolhidos: dict {categoria: titulo} com o texto escolhido pelo usuário
@@ -6705,6 +6729,7 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
         _rest_det = detectar_restritivo_do_nome(item.get('nome', ''))
         _restritivo_fmt = formatar_idade(_rest_det['numero'], _rest_det['unidade']) if _rest_det else None
         textos_dir = _montar_textos_direita(cfg['tipo'], idade_fmt, cfg.get('titulos_texto', {}), textos_por_chave, _restritivo_fmt)
+        textos_dir = adicionar_texto_bolinha(textos_dir, item, cfg['tipo'], textos_por_chave, idade_fmt)
 
         dados = {
             'solicitante_cnpj': solicitante_cnpj or None,
@@ -6944,6 +6969,7 @@ def _gerar_lote_rotulagem(itens_config, origem, data_fab, lote,
         _rest_det = detectar_restritivo_do_nome(item.get('nome', ''))
         _restritivo_fmt = formatar_idade(_rest_det['numero'], _rest_det['unidade']) if _rest_det else None
         textos_dir = _montar_textos_direita(cfg['tipo'], idade_fmt, cfg.get('titulos_texto', {}), textos_por_chave, _restritivo_fmt)
+        textos_dir = adicionar_texto_bolinha(textos_dir, item, cfg['tipo'], textos_por_chave, idade_fmt)
 
         dados = {
             'solicitante_razao': solicitante.get('razao_social') if solicitante else None,
@@ -15853,11 +15879,6 @@ if _is_active("gerar_lote"):
                 continue
             _op = _df_textos[(_df_textos['tipo'] == _tipo) & (_df_textos['categoria'] == _cat)]
             _titulos = list(_op['titulo'])
-            if _cat == 'ATENÇÃO' and item_tem_bolinha(_item):
-                _tb, _ = achar_titulo_bolinha(_tipo)  # regra BOLINHA: vale sempre, em qualquer tipo
-                if _tb:
-                    _out[_cat] = _tb
-                    continue
             if not _titulos:
                 continue
             if _cat == 'ATENÇÃO' and (_is18 or _sem_rest) and not _pilha:
@@ -16420,13 +16441,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                         if _cat == 'ATENÇÃO' and item_tem_bolinha(_item):
                                             _bol_tit, _bol_de_padrao = achar_titulo_bolinha(_tipo)
                                             _bol_falta = not _bol_tit
-                                            if _bol_tit and _bol_tit not in _opcoes:
-                                                _opcoes = _opcoes + [_bol_tit]
-                                        if _bol_tit:
-                                            _aten_18m_sem_pilha = _aten_18m_com_pilha = False
-                                        if _bol_tit:
-                                            _default_idx = _opcoes.index(_bol_tit)
-                                        elif _aten_18m_sem_pilha:
+                                        if _aten_18m_sem_pilha:
                                             _default_idx = 0
                                         elif _aten_18m_com_pilha and not _opcoes_df.empty:
                                             # Procura texto sem restrição de idade (sem MENOR/PARTE)
@@ -16448,10 +16463,10 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                             index=_default_idx,
                                             key=f"txt_{_i}_{_cat}")
                                         if _bol_tit:
-                                            st.caption(f"ℹ️ Item com BOLINHA: usado o texto de ATENÇÃO “{_bol_tit}”" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
-                                        elif _bol_falta:
+                                            st.caption(f"ℹ️ Item com BOLINHA: além da ATENÇÃO normal, será ADICIONADO o texto “{_bol_tit}”" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
+                                        if _bol_falta:
                                             st.caption("⚠️ Item com BOLINHA, mas não há texto de ATENÇÃO com BOLINHA no título (cadastre em Textos padrão da etiqueta).")
-                                        elif _aten_18m_sem_pilha:
+                                        if _aten_18m_sem_pilha:
                                             st.caption("ℹ️ Item sem restrição de idade e sem pilha: ATENÇÃO deixada em branco automaticamente.")
                                         elif _aten_18m_com_pilha:
                                             st.caption("ℹ️ Item sem restrição de idade, com pilha: selecionado texto sem 'partes pequenas'.")
@@ -16897,13 +16912,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                         if _cat == 'ATENÇÃO' and item_tem_bolinha(_item):
                                             _bol_tit, _bol_de_padrao = achar_titulo_bolinha(_rot_tipo)
                                             _bol_falta = not _bol_tit
-                                            if _bol_tit and _bol_tit not in _opcoes:
-                                                _opcoes = _opcoes + [_bol_tit]
-                                        if _bol_tit:
-                                            _aten_18m_sem_pilha = _aten_18m_com_pilha = False
-                                        if _bol_tit:
-                                            _default_idx = _opcoes.index(_bol_tit)
-                                        elif _aten_18m_sem_pilha:
+                                        if _aten_18m_sem_pilha:
                                             _default_idx = 0
                                         elif _aten_18m_com_pilha and not _opcoes_df.empty:
                                             _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']))) if len(_opcoes) > 1 else 0
@@ -16923,10 +16932,10 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                             index=_default_idx,
                                             key=f"rot_txt_{_i}_{_cat}")
                                         if _bol_tit:
-                                            st.caption(f"ℹ️ Item com BOLINHA: usado o texto de ATENÇÃO “{_bol_tit}”" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
-                                        elif _bol_falta:
+                                            st.caption(f"ℹ️ Item com BOLINHA: além da ATENÇÃO normal, será ADICIONADO o texto “{_bol_tit}”" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
+                                        if _bol_falta:
                                             st.caption("⚠️ Item com BOLINHA, mas não há texto de ATENÇÃO com BOLINHA no título (cadastre em Textos padrão da etiqueta).")
-                                        elif _aten_18m_sem_pilha:
+                                        if _aten_18m_sem_pilha:
                                             st.caption("ℹ️ Item sem restrição de idade e sem pilha: ATENÇÃO deixada em branco automaticamente.")
                                         elif _aten_18m_com_pilha:
                                             st.caption("ℹ️ Item sem restrição de idade, com pilha: selecionado texto sem 'partes pequenas'.")
