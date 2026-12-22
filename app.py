@@ -5437,13 +5437,20 @@ def adicionar_texto_bolinha(textos_dir, item, tipo, textos_por_chave, idade_fmt)
     conteudo = preencher_idade_no_texto(conteudo, idade_fmt)
     if conteudo in textos_dir:  # já escolhido à mão na própria ATENÇÃO: não repete
         return textos_dir
+    # texto de bolinha sem o título 'ATENÇÃO:' (ele continua o parágrafo da ATENÇÃO normal)
+    _sem_titulo = re.sub(r'^\s*\*{0,2}\s*ATEN[ÇC][ÃA]O\s*:\s*\*{0,2}\s*', '', conteudo, flags=re.IGNORECASE).strip()
     blocos = list(textos_dir)
-    pos = 0
     for i, b in enumerate(blocos):
-        if re.sub(r'^\*+', '', str(b).strip()).upper().startswith('ATENÇÃO'):
-            pos = i + 1
-            break
-    blocos.insert(pos, conteudo)
+        if re.sub(r'^\*+\s*', '', str(b).strip()).upper().startswith('ATENÇÃO'):
+            if _sem_titulo and _sem_titulo in b:  # já está dentro da ATENÇÃO
+                return textos_dir
+            _base = str(b).rstrip()
+            if _base and _base[-1] not in '.!?':
+                _base += '.'
+            blocos[i] = f"{_base} {_sem_titulo}"
+            return blocos
+    # sem ATENÇÃO normal (ex.: +18m sem restrição): o texto de bolinha entra sozinho, com o título
+    blocos.insert(0, conteudo)
     return blocos
 
 
@@ -16463,7 +16470,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                             index=_default_idx,
                                             key=f"txt_{_i}_{_cat}")
                                         if _bol_tit:
-                                            st.caption(f"ℹ️ Item com BOLINHA: além da ATENÇÃO normal, será ADICIONADO o texto “{_bol_tit}”" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
+                                            st.caption(f"ℹ️ Item com BOLINHA: o texto “{_bol_tit}” será ADICIONADO no fim da ATENÇÃO normal (sem repetir o título)" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
                                         if _bol_falta:
                                             st.caption("⚠️ Item com BOLINHA, mas não há texto de ATENÇÃO com BOLINHA no título (cadastre em Textos padrão da etiqueta).")
                                         if _aten_18m_sem_pilha:
@@ -16932,7 +16939,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                             index=_default_idx,
                                             key=f"rot_txt_{_i}_{_cat}")
                                         if _bol_tit:
-                                            st.caption(f"ℹ️ Item com BOLINHA: além da ATENÇÃO normal, será ADICIONADO o texto “{_bol_tit}”" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
+                                            st.caption(f"ℹ️ Item com BOLINHA: o texto “{_bol_tit}” será ADICIONADO no fim da ATENÇÃO normal (sem repetir o título)" + (" (do tipo Padrão)." if _bol_de_padrao else "."))
                                         if _bol_falta:
                                             st.caption("⚠️ Item com BOLINHA, mas não há texto de ATENÇÃO com BOLINHA no título (cadastre em Textos padrão da etiqueta).")
                                         if _aten_18m_sem_pilha:
