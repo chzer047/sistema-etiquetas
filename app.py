@@ -3706,6 +3706,23 @@ def detectar_tem_pilha_do_nome(nome):
     return bool(re.search(r'PILHA|BATERIA|À PILHA|A PILHA', str(nome).upper()))
 
 
+def detectar_massa_do_nome(nome):
+    """Produto de MASSA DE MODELAR (MASSA DE MODELAR, MASSAS DE MODELAR, MASSA MODELAR) pelo texto do item."""
+    return bool(re.search(r'\bMASSAS?\s+(DE\s+)?MODELAR', str(nome or '').upper()))
+
+
+def tipo_etiqueta_sugerido(item_ou_nome):
+    """Tipo sugerido da etiqueta: massa de modelar > com pilha > padrão. Olha a referência e o NOME."""
+    if isinstance(item_ou_nome, dict):
+        txt = f"{item_ou_nome.get('referencia_full', '')} {item_ou_nome.get('nome', '')}"
+        nome = item_ou_nome.get('nome', '')
+    else:
+        txt = nome = str(item_ou_nome or '')
+    if detectar_massa_do_nome(txt):
+        return 'massa'
+    return 'pilha' if detectar_tem_pilha_do_nome(nome) else 'padrao'
+
+
 def detectar_chorao_18m(nome, tem_corda=False):
     """Retorna qual chorão usar para este item:
       'chorao18' — usa o ícone -18 meses
@@ -5255,6 +5272,20 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
         _hifen_fixo_no_paragrafo(pp)
         return pp
 
+    # Massa de modelar: a INDICAÇÃO sai da coluna direita (que fica com ATENÇÃO, CUIDADOS DE USO e
+    # COMPOSIÇÃO) e vai para o fim da coluna esquerda, centralizada, depois do aviso de conta e ordem.
+    _ind_esq_pendente = None
+    if dados.get('tipo') == 'massa':
+        _resto_dir = []
+        for _b in dados['textos_direita']:
+            if _ind_esq_pendente is None and re.sub(r'^\*+\s*', '', str(_b).strip()).upper().startswith('INDICAÇÃO'):
+                _ind_esq_pendente = _b
+            else:
+                _resto_dir.append(_b)
+        if _ind_esq_pendente is not None:
+            dados = dict(dados)
+            dados['textos_direita'] = _resto_dir
+
     if dados.get('solicitante_razao'):
         add_linha(cell_esq, "Solicitante da certificação:")
         add_linha(cell_esq, dados['solicitante_razao'])
@@ -5305,35 +5336,7 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
     cell_dir = tabela.cell(0, 1)
     cell_dir.vertical_alignment = _VALIGN.TOP
 
-    for _idx_bloco, bloco in enumerate(dados['textos_direita']):
-        if _idx_bloco == 0:
-            pb = cell_dir.paragraphs[0]
-        else:
-            pb = cell_dir.add_paragraph()
-        pb.paragraph_format.space_after = _Pt(1)
-
-        # Chorão (ícone -3 anos): imagem FLUTUANTE ancorada no canto superior
-        # ESQUERDO do primeiro parágrafo (ATENÇÃO), com contorno "Quadrado"
-        # (wrapSquare) — precisa ser o PRIMEIRO run do parágrafo, antes do
-        # texto, senão a âncora calcula a partir do lugar errado.
-        if _idx_bloco == 0 and chorao_png:
-            _run_chorao = pb.add_run()
-            _run_chorao.add_picture(_Bio(chorao_png), width=_Cm(0.95), height=_Cm(1.0))
-            _tornar_imagem_flutuante_canto_superior_esquerdo(_run_chorao, LARG_COL)
-
-        # Pilha/bateria: imagem FLUTUANTE ancorada no canto superior DIREITO
-        # do parágrafo ADVERTÊNCIA (wrapSquare wrapText="left") — texto flui
-        # à esquerda, imagem fica discreta no canto direito entre INDICAÇÃO e ADVERTÊNCIA.
-        # Deve ser o PRIMEIRO run do parágrafo, antes do texto.
-        _bloco_up_check = bloco.upper().lstrip().lstrip('*').lstrip()
-        if pilha_png and dados.get('tipo') == 'pilha' and _bloco_up_check.startswith('ADVERTÊNCIA:'):
-            _run_pilha = pb.add_run()
-            _run_pilha.add_picture(_Bio(pilha_png), width=_Cm(pilha_largura_cm), height=_Cm(pilha_altura_cm))
-            _tornar_imagem_flutuante_canto_superior_direito(
-                _run_pilha, doc_pr_id=200,
-                pos_h_cm=pilha_pos_h_cm, pos_v_cm=pilha_pos_v_cm
-            )
-
+    def _preencher_bloco(pb, bloco):
         # Prefixos conhecidos: renderizados em TAM_PREFIXO (8,5pt) bold,
         # o restante do texto em TAM_CORPO (7pt) via markdown negrito normal.
         # Suporta texto armazenado como "ATENÇÃO: ..." ou "**ATENÇÃO:** ...".
@@ -5371,6 +5374,45 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
             if run.font.size is None:
                 run.font.name = FONTE
                 run.font.size = _Pt(TAM_CORPO)
+
+    # ---- INDICAÇÃO da massa de modelar, no fim da coluna esquerda (centralizada) ----
+    if _ind_esq_pendente:
+        _p_ind = cell_esq.add_paragraph()
+        _p_ind.alignment = _ALIGN.CENTER
+        _p_ind.paragraph_format.space_before = _Pt(5)
+        _p_ind.paragraph_format.space_after = _Pt(0)
+        _preencher_bloco(_p_ind, _ind_esq_pendente)
+
+    for _idx_bloco, bloco in enumerate(dados['textos_direita']):
+        if _idx_bloco == 0:
+            pb = cell_dir.paragraphs[0]
+        else:
+            pb = cell_dir.add_paragraph()
+        pb.paragraph_format.space_after = _Pt(1)
+
+        # Chorão (ícone -3 anos): imagem FLUTUANTE ancorada no canto superior
+        # ESQUERDO do primeiro parágrafo (ATENÇÃO), com contorno "Quadrado"
+        # (wrapSquare) — precisa ser o PRIMEIRO run do parágrafo, antes do
+        # texto, senão a âncora calcula a partir do lugar errado.
+        if _idx_bloco == 0 and chorao_png:
+            _run_chorao = pb.add_run()
+            _run_chorao.add_picture(_Bio(chorao_png), width=_Cm(0.95), height=_Cm(1.0))
+            _tornar_imagem_flutuante_canto_superior_esquerdo(_run_chorao, LARG_COL)
+
+        # Pilha/bateria: imagem FLUTUANTE ancorada no canto superior DIREITO
+        # do parágrafo ADVERTÊNCIA (wrapSquare wrapText="left") — texto flui
+        # à esquerda, imagem fica discreta no canto direito entre INDICAÇÃO e ADVERTÊNCIA.
+        # Deve ser o PRIMEIRO run do parágrafo, antes do texto.
+        _bloco_up_check = bloco.upper().lstrip().lstrip('*').lstrip()
+        if pilha_png and dados.get('tipo') == 'pilha' and _bloco_up_check.startswith('ADVERTÊNCIA:'):
+            _run_pilha = pb.add_run()
+            _run_pilha.add_picture(_Bio(pilha_png), width=_Cm(pilha_largura_cm), height=_Cm(pilha_altura_cm))
+            _tornar_imagem_flutuante_canto_superior_direito(
+                _run_pilha, doc_pr_id=200,
+                pos_h_cm=pilha_pos_h_cm, pos_v_cm=pilha_pos_v_cm
+            )
+
+        _preencher_bloco(pb, bloco)
 
     # Referência + nome + marca + código de barras: normalmente ficam na
     # coluna DIREITA (embaixo dos textos de ATENÇÃO/INDICAÇÃO/ADVERTÊNCIA),
@@ -5418,6 +5460,8 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
                      f"Data de Fabricação: {dados['data_fabricacao']} / Lote: {dados['lote']}",
                      "Data de validade: Indeterminado", f"SAC: {dados['sac']}"]
         _h_esq = (ALT_SELO if selo_png else 0.3) + sum(_n_lin(_proteger_quebras(_t), 43) for _t in _lin_esq) * 0.284 + 0.12
+        if _ind_esq_pendente:
+            _h_esq += _n_lin(_ind_esq_pendente, 40, TAM_CORPO, False, TAM_PREFIXO) * 0.284 + 0.18
         if dados.get('sac_imagem'):
             try:
                 from PIL import Image as _PILimg
@@ -5484,11 +5528,18 @@ def item_tem_bolinha(item):
     return bool(re.search(r'(?<![A-ZÀ-Ü0-9])BOLINHA(?![A-ZÀ-Ü0-9])', txt))
 
 
-def primeiro_titulo_sem_bolinha(titulos):
-    """Posição do primeiro título que NÃO é o texto de bolinha. O texto de bolinha só deve
-    entrar nos itens com BOLINHA; sem isso ele (ordem alfabética) viraria o padrão de todos."""
+def primeiro_titulo_sem_bolinha(titulos, tipo=None):
+    """Posição do texto que vira o padrão da categoria. Regras:
+    - o texto de BOLINHA nunca é o padrão (ele só entra nos itens com a palavra BOLINHA);
+    - no tipo Massa de Modelar, prefere o texto cujo título é de massa de modelar (assim o padrão não é
+      um texto de outro produto que calhou de vir primeiro na ordem alfabética)."""
+    _bol = r'(?<![A-ZÀ-Ü0-9])BOLINHA(?![A-ZÀ-Ü0-9])'
+    if tipo == 'massa':
+        for _i, _t in enumerate(titulos):
+            if 'MASSA' in str(_t).upper() and not re.search(_bol, str(_t).upper()):
+                return _i
     for _i, _t in enumerate(titulos):
-        if not re.search(r'(?<![A-ZÀ-Ü0-9])BOLINHA(?![A-ZÀ-Ü0-9])', str(_t).upper()):
+        if not re.search(_bol, str(_t).upper()):
             return _i
     return 0
 
@@ -16044,7 +16095,7 @@ if _is_active("gerar_lote"):
                 continue
             if _cat == 'ATENÇÃO' and (_is18 or _sem_rest) and not _pilha:
                 continue  # em branco
-            _escolhido = _titulos[primeiro_titulo_sem_bolinha(_titulos)]
+            _escolhido = _titulos[primeiro_titulo_sem_bolinha(_titulos, _tipo)]
             if _cat == 'ATENÇÃO' and (_is18 or _sem_rest) and _pilha:
                 for _, _lin in _op.iterrows():
                     _c = str(_lin.get('conteudo', '')).upper()
@@ -16190,7 +16241,7 @@ if _is_active("gerar_lote"):
                         _linhas.append({
                             "Lote": _it['lote'] or "(sem lote)",
                             "Referência": _ref_c,
-                            "Tipo": _GL_TIPOS["pilha" if detectar_tem_pilha_do_nome(_it['nome']) else "padrao"],
+                            "Tipo": _GL_TIPOS[tipo_etiqueta_sugerido(_it)],
                             "Selo": _selo_rotulo,
                             "Peças": _pc,
                             "Idade": int(_det['numero']) if _det else 3,
@@ -16553,7 +16604,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                             _ref_curta, _nome_curto = separar_referencia_nome(_item['referencia_full'])
                             _idade_det = detectar_idade_do_nome(_item['nome'])
                             _tem_pilha_det = detectar_tem_pilha_do_nome(_item['nome'])
-                            _tipo_sugerido = "pilha" if _tem_pilha_det else "padrao"
+                            _tipo_sugerido = tipo_etiqueta_sugerido(_item)
                             _is_18m = bool(re.search(r'\+\s*18\s*M[EÊ]S', str(_item.get('nome', '')).upper()))
                             _sem_restricao = ('SEM RESTRI' in str(_item.get('nome', '')).upper()) and not detectar_restritivo_do_nome(_item.get('nome', ''))
 
@@ -16606,7 +16657,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                             _default_idx = 0
                                         elif _aten_18m_com_pilha and not _opcoes_df.empty:
                                             # Procura texto sem restrição de idade (sem MENOR/PARTE)
-                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']))) if len(_opcoes) > 1 else 0
+                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']), _tipo)) if len(_opcoes) > 1 else 0
                                             for _oi, (_, _or) in enumerate(_opcoes_df.iterrows()):
                                                 _c = str(_or.get('conteudo', '')).upper()
                                                 if 'MENOR' not in _c and 'PARTE' not in _c:
@@ -16619,7 +16670,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                                         'SKATE', 'SKBOARD', 'TROTINETE', 'HOVERBOARD', 'MONOCICLO')
                                             _default_idx = 1 if any(k in _nome_up for k in _kw_adv) and len(_opcoes) > 1 else 0
                                         else:
-                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']))) if len(_opcoes) > 1 else 0
+                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']), _tipo)) if len(_opcoes) > 1 else 0
                                         st.selectbox(_cat.title(), _opcoes,
                                             index=_default_idx,
                                             key=f"txt_{_i}_{_cat}")
@@ -17022,7 +17073,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                             _ref_curta, _nome_curto = separar_referencia_nome(_item['referencia_full'])
                             _idade_det = detectar_idade_do_nome(_item['nome'])
                             _tem_pilha_det = detectar_tem_pilha_do_nome(_item['nome'])
-                            _tipo_sugerido = "pilha" if _tem_pilha_det else "padrao"
+                            _tipo_sugerido = tipo_etiqueta_sugerido(_item)
                             _is_18m = bool(re.search(r'\+\s*18\s*M[EÊ]S', str(_item.get('nome', '')).upper()))
                             _sem_restricao = ('SEM RESTRI' in str(_item.get('nome', '')).upper()) and not detectar_restritivo_do_nome(_item.get('nome', ''))
 
@@ -17076,7 +17127,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                         if _aten_18m_sem_pilha:
                                             _default_idx = 0
                                         elif _aten_18m_com_pilha and not _opcoes_df.empty:
-                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']))) if len(_opcoes) > 1 else 0
+                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']), _rot_tipo)) if len(_opcoes) > 1 else 0
                                             for _oi, (_, _or) in enumerate(_opcoes_df.iterrows()):
                                                 _c = str(_or.get('conteudo', '')).upper()
                                                 if 'MENOR' not in _c and 'PARTE' not in _c:
@@ -17088,7 +17139,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                                         'SKATE', 'SKBOARD', 'TROTINETE', 'HOVERBOARD', 'MONOCICLO')
                                             _default_idx = 1 if any(k in _nome_up for k in _kw_adv) and len(_opcoes) > 1 else 0
                                         else:
-                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']))) if len(_opcoes) > 1 else 0
+                                            _default_idx = (1 + primeiro_titulo_sem_bolinha(list(_opcoes_df['titulo']), _rot_tipo)) if len(_opcoes) > 1 else 0
                                         st.selectbox(_cat.title(), _opcoes,
                                             index=_default_idx,
                                             key=f"rot_txt_{_i}_{_cat}")
