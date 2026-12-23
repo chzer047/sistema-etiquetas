@@ -3455,6 +3455,34 @@ _NUM_EXTENSO = {
 }
 
 
+def calcular_digito_ean13(doze_digitos):
+    """Dígito verificador EAN-13 (cálculo exato do padrão GS1, não é palpite): soma dos dígitos das
+    posições ímpares + 3 x soma das pares (posições 1 a 12); verificador = (10 - soma % 10) % 10.
+    Ex.: 999966660481 -> 7. Devolve None se não forem exatamente 12 dígitos."""
+    d = re.sub(r'\D', '', str(doze_digitos or ''))
+    if len(d) != 12:
+        return None
+    soma = sum(int(x) for x in d[0::2]) + 3 * sum(int(x) for x in d[1::2])
+    return str((10 - soma % 10) % 10)
+
+
+def _eh_upca_valido(doze_digitos):
+    """True se os 12 dígitos formam um UPC-A válido (o 12º é o verificador dos 11 primeiros)."""
+    d = re.sub(r'\D', '', str(doze_digitos or ''))
+    if len(d) != 12:
+        return False
+    soma = 3 * sum(int(x) for x in d[0:11:2]) + sum(int(x) for x in d[1:11:2])
+    return str((10 - soma % 10) % 10) == d[11]
+
+
+def descrever_codigo_barras(codigo):
+    """Texto curto para a tela: se o código tem 12 dígitos, mostra o EAN-13 com o verificador calculado."""
+    d = re.sub(r'\D', '', str(codigo or ''))
+    if len(d) == 12:
+        return f"{d} (12 dígitos → EAN-13 com verificador calculado: {d}{calcular_digito_ean13(d)})"
+    return str(codigo or '(vazio)')
+
+
 def gerar_codigo_barras_ean13(numero_13_digitos):
     """Gera a imagem PNG de um código de barras EAN-13 a partir dos 13 dígitos
     completos (como vêm no Excel). Retorna (png_bytes, aviso):
@@ -3463,6 +3491,17 @@ def gerar_codigo_barras_ean13(numero_13_digitos):
       de digitação no Excel), ou None se tudo certo."""
     import io as _io_bc
     numero = re.sub(r'\D', '', str(numero_13_digitos or ''))
+    aviso_12 = None
+    if len(numero) == 12:
+        # Excel com 12 dígitos = EAN-13 sem o verificador: calcula o 13º dígito (cálculo exato do GS1,
+        # sem chute) e avisa qual número foi usado, para conferir.
+        _dv = calcular_digito_ean13(numero)
+        aviso_12 = (f"ℹ️ Código com 12 dígitos ({numero}): dígito verificador EAN-13 calculado = {_dv} "
+                    f"→ código usado na etiqueta: {numero}{_dv}.")
+        if _eh_upca_valido(numero):
+            aviso_12 += (" ⚠️ Atenção: esses 12 dígitos também formam um UPC-A válido; se o produto for UPC-A "
+                         f"(e não EAN-13 sem verificador), o código certo seria 0{numero}.")
+        numero = numero + _dv
 
     if len(numero) != 13:
         return None, f"Código de barras não tem 13 dígitos (tem {len(numero)}): {numero!r}"
@@ -3570,7 +3609,7 @@ def gerar_codigo_barras_ean13(numero_13_digitos):
 
         buffer_final = _io_bc.BytesIO()
         tela.save(buffer_final, format="PNG")
-        return buffer_final.getvalue(), aviso
+        return buffer_final.getvalue(), (aviso or aviso_12)
     except Exception as e:
         return None, f"Erro ao gerar código de barras: {e}"
 
@@ -15162,9 +15201,14 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 # 6. Código de barras
                 cod_excel = item_excel.get('codigo', '').replace(' ', '').strip()
                 cods_lidos = etiq.get('codigos_barras', [])
+                _cod_excel_13 = None
+                if re.fullmatch(r'\d{12}', cod_excel or ''):  # Excel sem o dígito verificador
+                    _cod_excel_13 = cod_excel + calcular_digito_ean13(cod_excel)
                 if cod_excel and cods_lidos:
                     if cod_excel in cods_lidos:
                         ok.append(f'Código de barras {cod_excel} ✅')
+                    elif _cod_excel_13 and _cod_excel_13 in cods_lidos:
+                        ok.append(f'Código de barras {_cod_excel_13} ✅ (Excel com 12 dígitos; verificador calculado na etiqueta)')
                     else:
                         erros.append(f"Código de barras divergente: etiqueta={cods_lidos} | excel={cod_excel}")
                 elif cod_excel and not cods_lidos:
@@ -16535,7 +16579,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                         value=(_idade_det['numero'] if _idade_det else 3), step=1, key=f"idadenum_{_i}")
                                     _idade_uni = st.selectbox("Unidade", ["ANOS", "MESES"],
                                         index=(0 if not _idade_det or _idade_det['unidade']=="ANOS" else 1), key=f"idadeuni_{_i}")
-                                st.caption(f"Registro (do Excel): {_item['registro'] or '(vazio)'} | Código: {_item['codigo_barras'] or '(vazio)'}")
+                                st.caption(f"Registro (do Excel): {_item['registro'] or '(vazio)'} | Código: {descrever_codigo_barras(_item['codigo_barras']) if _item['codigo_barras'] else '(vazio)'}")
 
                                 st.markdown("**Textos da etiqueta (ATENÇÃO/INDICAÇÃO/etc):**")
                                 _categorias_deste_tipo = CATEGORIAS_POR_TIPO_ETIQUETA.get(_tipo, [])
@@ -17008,7 +17052,7 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                                         value=(_idade_det['numero'] if _idade_det else 3), step=1, key=f"rot_idadenum_{_i}")
                                     _rot_idade_uni = st.selectbox("Unidade", ["ANOS", "MESES"],
                                         index=(0 if not _idade_det or _idade_det['unidade']=="ANOS" else 1), key=f"rot_idadeuni_{_i}")
-                                st.caption(f"Registro (do Excel): {_item['registro'] or '(vazio)'} | Código: {_item['codigo_barras'] or '(vazio)'}")
+                                st.caption(f"Registro (do Excel): {_item['registro'] or '(vazio)'} | Código: {descrever_codigo_barras(_item['codigo_barras']) if _item['codigo_barras'] else '(vazio)'}")
 
                                 st.markdown("**Textos da etiqueta (ATENÇÃO/INDICAÇÃO/etc):**")
                                 _categorias_rot = CATEGORIAS_POR_TIPO_ETIQUETA.get(_rot_tipo, [])
