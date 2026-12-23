@@ -714,6 +714,17 @@ def _preparar_schema(_db_version):
     """)
 
     cursor.execute("""
+    CREATE TABLE IF NOT EXISTS sac_imagem_cliente (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        cliente_apelido TEXT NOT NULL UNIQUE,
+        imagem BLOB,
+        nome_arquivo TEXT,
+        largura_cm REAL DEFAULT 2.6,
+        data_atualizada TEXT
+    )
+    """)
+
+    cursor.execute("""
     CREATE TABLE IF NOT EXISTS logos_cliente (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         cliente_apelido TEXT NOT NULL UNIQUE,
@@ -5195,7 +5206,13 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
     p_dtfab = add_linha(cell_esq, f"Data de Fabricação: {dados['data_fabricacao']} / Lote: {dados['lote']}")
     _adicionar_borda_superior(p_dtfab)
     add_linha(cell_esq, "Data de validade: Indeterminado")
-    add_linha(cell_esq, f"SAC: {dados['sac']}")
+    add_linha(cell_esq, f"SAC: {dados['sac']}".rstrip())
+    if dados.get('sac_imagem'):
+        # cliente com imagem de SAC (ex.: AZUL): vem logo depois do 'SAC:'
+        _p_sacimg = cell_esq.add_paragraph()
+        _p_sacimg.paragraph_format.space_before = _Pt(1)
+        _p_sacimg.paragraph_format.space_after = _Pt(1)
+        _p_sacimg.add_run().add_picture(_Bio(dados['sac_imagem']), width=_Cm(dados.get('sac_imagem_largura_cm') or 2.6))
     if dados.get('conta_e_ordem') and dados.get('tipo') != 'pilha':
         # Importação por conta e ordem de terceiros: aviso legal em letra menor, logo depois do SAC
         # (na etiqueta C/ Pilha ele vai embaixo do código de barras — ver mais abaixo)
@@ -5319,6 +5336,13 @@ def _montar_etiqueta_no_doc(doc, dados, selo_png, barcode_png, chorao_png=None, 
                      f"Data de Fabricação: {dados['data_fabricacao']} / Lote: {dados['lote']}",
                      "Data de validade: Indeterminado", f"SAC: {dados['sac']}"]
         _h_esq = (ALT_SELO if selo_png else 0.3) + sum(_n_lin(_proteger_quebras(_t), 43) for _t in _lin_esq) * 0.284 + 0.12
+        if dados.get('sac_imagem'):
+            try:
+                from PIL import Image as _PILimg
+                _iw, _ih = _PILimg.open(_Bio(dados['sac_imagem'])).size
+                _h_esq += (dados.get('sac_imagem_largura_cm') or 2.6) * _ih / max(1, _iw) + 0.07
+            except Exception:
+                _h_esq += 0.8
         if dados.get('conta_e_ordem'):
             _h_esq += _n_lin(_TEXTO_CONTA_E_ORDEM, 52, 6) * 0.243 + 0.07
         _altura_base = altura_linha_cm or 5.74
@@ -6737,6 +6761,7 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
         _restritivo_fmt = formatar_idade(_rest_det['numero'], _rest_det['unidade']) if _rest_det else None
         textos_dir = _montar_textos_direita(cfg['tipo'], idade_fmt, cfg.get('titulos_texto', {}), textos_por_chave, _restritivo_fmt)
         textos_dir = adicionar_texto_bolinha(textos_dir, item, cfg['tipo'], textos_por_chave, idade_fmt)
+        _sac_img_cli = buscar_sac_imagem_cliente(cliente.get('apelido', ''))
 
         dados = {
             'solicitante_cnpj': solicitante_cnpj or None,
@@ -6749,6 +6774,7 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
             'data_fabricacao': data_fab,
             'lote': lote,
             'sac': cliente['sac'],
+            'sac_imagem': _sac_img_cli[0], 'sac_imagem_largura_cm': _sac_img_cli[1],
             'referencia': ref_curta,
             'nome_curto': nome_curto,
             'marca': item.get('marca', ''),
@@ -6977,6 +7003,7 @@ def _gerar_lote_rotulagem(itens_config, origem, data_fab, lote,
         _restritivo_fmt = formatar_idade(_rest_det['numero'], _rest_det['unidade']) if _rest_det else None
         textos_dir = _montar_textos_direita(cfg['tipo'], idade_fmt, cfg.get('titulos_texto', {}), textos_por_chave, _restritivo_fmt)
         textos_dir = adicionar_texto_bolinha(textos_dir, item, cfg['tipo'], textos_por_chave, idade_fmt)
+        _sac_img_cli = buscar_sac_imagem_cliente(cliente.get('apelido', ''))
 
         dados = {
             'solicitante_razao': solicitante.get('razao_social') if solicitante else None,
@@ -6992,6 +7019,7 @@ def _gerar_lote_rotulagem(itens_config, origem, data_fab, lote,
             'data_fabricacao': data_fab,
             'lote': lote,
             'sac': cliente['sac'],
+            'sac_imagem': _sac_img_cli[0], 'sac_imagem_largura_cm': _sac_img_cli[1],
             'referencia': ref_curta,
             'nome_curto': nome_curto,
             'marca': item.get('marca', ''),
@@ -7096,6 +7124,44 @@ def buscar_logo_cliente(apelido):
     if not row:
         return None, None, 0.5, 1.0
     return row[0], row[1], row[2] or 0.5, row[3] or 1.0
+
+
+def salvar_sac_imagem_cliente(apelido, imagem_bytes, nome_arquivo="", largura_cm=2.6):
+    """Imagem que sai logo depois de 'SAC:' nas etiquetas do cliente (ex.: telefone + Instagram da AZUL)."""
+    agora = datetime.now().strftime("%d/%m/%Y %H:%M:%S")
+    cursor.execute("""
+    INSERT INTO sac_imagem_cliente (cliente_apelido, imagem, nome_arquivo, largura_cm, data_atualizada)
+    VALUES (?, ?, ?, ?, ?)
+    ON CONFLICT(cliente_apelido) DO UPDATE SET
+        imagem=excluded.imagem, nome_arquivo=excluded.nome_arquivo,
+        largura_cm=excluded.largura_cm, data_atualizada=excluded.data_atualizada
+    """, (clean(apelido), imagem_bytes, nome_arquivo, float(largura_cm), agora))
+    commit_seguro()
+
+
+def atualizar_largura_sac_imagem_cliente(apelido, largura_cm):
+    cursor.execute("UPDATE sac_imagem_cliente SET largura_cm=? WHERE cliente_apelido=?",
+                   (float(largura_cm), clean(apelido)))
+    commit_seguro()
+
+
+def buscar_sac_imagem_cliente(apelido):
+    """(bytes, largura_cm) da imagem de SAC do cliente, ou (None, None)."""
+    try:
+        row = cursor.execute(
+            "SELECT imagem, largura_cm FROM sac_imagem_cliente WHERE cliente_apelido=?",
+            (clean(apelido),)
+        ).fetchone()
+    except Exception:
+        return None, None
+    if not row or not row[0]:
+        return None, None
+    return bytes(row[0]), (row[1] or 2.6)
+
+
+def excluir_sac_imagem_cliente(apelido):
+    cursor.execute("DELETE FROM sac_imagem_cliente WHERE cliente_apelido=?", (clean(apelido),))
+    commit_seguro()
 
 
 def excluir_logo_cliente(apelido):
@@ -17197,6 +17263,15 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
             with col_c2:
                 _endereco = st.text_area("Endereço completo", value=(_dados_edit["endereco"] if _dados_edit else ""), placeholder="Rua, nº, sala, bairro, cidade - UF, CEP", height=100, key="cli_endereco")
                 _sac = st.text_input("SAC (email)", value=(_dados_edit["sac"] if _dados_edit else ""), placeholder="Ex: atefcomercio@outlook.com", key="cli_sac")
+                _sac_img_atual, _sac_img_larg_atual = (buscar_sac_imagem_cliente(_dados_edit["apelido"]) if _dados_edit else (None, None))
+                st.markdown("**Imagem do SAC (opcional)**")
+                st.caption("Para clientes cujo SAC é uma imagem (ex.: telefone + Instagram). Sai logo depois de 'SAC:' na etiqueta, com ou sem pilha.")
+                if _sac_img_atual:
+                    st.image(_sac_img_atual, width=160)
+                _sac_img_up = st.file_uploader("Enviar/trocar imagem do SAC", type=["png", "jpg", "jpeg"], key="cli_sac_img_up")
+                _sac_img_larg = st.number_input("Largura da imagem na etiqueta (cm)", min_value=1.0, max_value=5.5,
+                                                value=float(_sac_img_larg_atual or 2.6), step=0.1, key="cli_sac_img_larg")
+                _sac_img_remover = st.checkbox("Remover a imagem do SAC deste cliente", value=False, key="cli_sac_img_rem") if _sac_img_atual else False
                 st.caption("ℹ️ A Origem (ex: CHINA) é perguntada na hora de gerar a etiqueta, não aqui — pode variar de lote pra lote.")
 
             col_b1, col_b2, col_b3 = st.columns(3)
@@ -17212,6 +17287,14 @@ Importação por conta e ordem de terceiros: em "Tem solicitante?" escolha **Con
                             id_existente=(_dados_edit["id"] if _dados_edit else None)
                         )
                         _msg_ok = f"Cliente '{_apelido}' atualizado ✅" if _modo_edicao else f"Cliente '{_apelido}' cadastrado ✅"
+                        # imagem do SAC (tabela própria, ligada ao apelido)
+                        if _sac_img_up is not None:
+                            _sac_img_up.seek(0)
+                            salvar_sac_imagem_cliente(_apelido, _sac_img_up.read(), _sac_img_up.name, _sac_img_larg)
+                        elif _sac_img_atual and _sac_img_remover:
+                            excluir_sac_imagem_cliente(_apelido)
+                        elif _sac_img_atual:
+                            atualizar_largura_sac_imagem_cliente(_apelido, _sac_img_larg)
                         st.success(_msg_ok)
                         st.session_state.pop('cli_editar_apelido', None)
                         st.session_state.pop('cli_form_modo', None)
