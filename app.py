@@ -14539,6 +14539,8 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 # a etiqueta tem texto repetido ou escondido: o sistema avisa em vez de apostar em um deles)
                 indicativos_todos = sorted({f"{_n} {_u.upper()}" for _n, _u in _re.findall(
                     r'PARTIR DE\s+\+?(\d+)\s*(?:\([^)]+\)\s*)?(ANOS?|MESES?)', texto, _re.IGNORECASE)})
+                indicativo_trechos = [_re.sub(r'\s+', ' ', texto[max(0, _mm.start() - 45):_mm.end() + 6]).strip()
+                                      for _mm in _re.finditer(r'PARTIR DE\s+\+?\d+', texto, _re.IGNORECASE)][:4]
                 restritivos_todos = sorted({f"{int(_n)} {_u.upper()}" for _n, _u in _re.findall(
                     r'MENORES DE\s+0?(\d+)\s*(?:\([^)]+\)\s*)?(ANOS?|MESES?)', texto, _re.IGNORECASE)})
 
@@ -14918,6 +14920,7 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                     'registro': registro,
                     'indicativo': indicativo,
                     'indicativos_todos': indicativos_todos,
+                    'indicativo_trechos': indicativo_trechos,
                     'restritivos_todos': restritivos_todos,
                     'restritivo': restritivo,
                     'tem_chorao': tem_chorao,
@@ -15199,8 +15202,10 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                         _todos_i = etiq.get('indicativos_todos') or []
                         _bate_i = any(_norm_idade(x) == (exc_num, exc_unid) for x in _todos_i)
                         if len(_todos_i) > 1 and _bate_i:
+                            _tr_i = ' | '.join('«…' + t + '…»' for t in (etiq.get('indicativo_trechos') or []))
                             avisos.append(f"⚠️ A etiqueta tem mais de um 'A PARTIR DE' diferente ({', '.join('+' + x for x in _todos_i)}); "
-                                          f"o do Excel (+{ind_excel}) está entre eles — procure texto repetido ou escondido na etiqueta")
+                                          f"o do Excel (+{ind_excel}) está entre eles — procure texto repetido ou escondido na etiqueta. "
+                                          f"Trechos lidos: {_tr_i}")
                         else:
                             erros.append(f"Indicativo: etiqueta='+{etiq['indicativo']}' | nome='+{ind_excel}'"
                                          + (f" (a etiqueta tem: {', '.join('+' + x for x in _todos_i)})" if len(_todos_i) > 1 else ""))
