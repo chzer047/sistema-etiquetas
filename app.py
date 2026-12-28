@@ -14535,6 +14535,13 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                 else:
                     restritivo = f"{m.group(1)} {m.group(2).upper()}" if m else None
 
+                # Todos os 'A PARTIR DE x' / 'MENORES DE x' do texto (se houver mais de um e forem diferentes,
+                # a etiqueta tem texto repetido ou escondido: o sistema avisa em vez de apostar em um deles)
+                indicativos_todos = sorted({f"{_n} {_u.upper()}" for _n, _u in _re.findall(
+                    r'PARTIR DE\s+\+?(\d+)\s*(?:\([^)]+\)\s*)?(ANOS?|MESES?)', texto, _re.IGNORECASE)})
+                restritivos_todos = sorted({f"{int(_n)} {_u.upper()}" for _n, _u in _re.findall(
+                    r'MENORES DE\s+0?(\d+)\s*(?:\([^)]+\)\s*)?(ANOS?|MESES?)', texto, _re.IGNORECASE)})
+
                 # Quantidade de peças (ex: "1 Unidade" ou "1 Conjunto c/ 03 Peças")
                 m = _re.search(r'1\s+Conjunto\s+c/\s*(\d+)\s+Pe[çc]as?', texto, _re.IGNORECASE)
                 if m:
@@ -14910,6 +14917,8 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                     'lote': lote,
                     'registro': registro,
                     'indicativo': indicativo,
+                    'indicativos_todos': indicativos_todos,
+                    'restritivos_todos': restritivos_todos,
                     'restritivo': restritivo,
                     'tem_chorao': tem_chorao,
                     'tem_pilha': tem_pilha,
@@ -15187,7 +15196,14 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                     if etiq_num is not None and etiq_num == exc_num and etiq_unid == exc_unid:
                         ok.append(f"Indicativo +{ind_excel} ✅")
                     else:
-                        erros.append(f"Indicativo: etiqueta='+{etiq['indicativo']}' | nome='+{ind_excel}'")
+                        _todos_i = etiq.get('indicativos_todos') or []
+                        _bate_i = any(_norm_idade(x) == (exc_num, exc_unid) for x in _todos_i)
+                        if len(_todos_i) > 1 and _bate_i:
+                            avisos.append(f"⚠️ A etiqueta tem mais de um 'A PARTIR DE' diferente ({', '.join('+' + x for x in _todos_i)}); "
+                                          f"o do Excel (+{ind_excel}) está entre eles — procure texto repetido ou escondido na etiqueta")
+                        else:
+                            erros.append(f"Indicativo: etiqueta='+{etiq['indicativo']}' | nome='+{ind_excel}'"
+                                         + (f" (a etiqueta tem: {', '.join('+' + x for x in _todos_i)})" if len(_todos_i) > 1 else ""))
                 elif ind_excel and not etiq.get('indicativo'):
                     erros.append(f"Indicativo ausente na etiqueta (nome do Excel: +{ind_excel})")
                 elif etiq.get('indicativo') and not ind_excel:
@@ -15200,7 +15216,14 @@ if _is_active("etiquetas") or _is_active("etiquetas_lote"):
                     if rest_num_etiq is not None and rest_num_etiq == rest_num_exc and rest_unid_etiq == rest_unid_exc:
                         ok.append(f"Restritivo -{rest_excel} ✅")
                     else:
-                        erros.append(f"Restritivo: etiqueta='-{etiq['restritivo']}' | nome='-{rest_excel}'")
+                        _todos_r = etiq.get('restritivos_todos') or []
+                        _bate_r = any(_norm_idade(x) == (rest_num_exc, rest_unid_exc) for x in _todos_r)
+                        if len(_todos_r) > 1 and _bate_r:
+                            avisos.append(f"⚠️ A etiqueta tem mais de um 'MENORES DE' diferente ({', '.join('-' + x for x in _todos_r)}); "
+                                          f"o do Excel (-{rest_excel}) está entre eles — procure texto repetido ou escondido na etiqueta")
+                        else:
+                            erros.append(f"Restritivo: etiqueta='-{etiq['restritivo']}' | nome='-{rest_excel}'"
+                                         + (f" (a etiqueta tem: {', '.join('-' + x for x in _todos_r)})" if len(_todos_r) > 1 else ""))
                 elif rest_excel and not etiq.get('restritivo'):
                     erros.append(f"Restritivo ausente na etiqueta (nome do Excel: -{rest_excel})")
                 elif etiq.get('restritivo') and not rest_excel:
