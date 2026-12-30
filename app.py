@@ -3682,20 +3682,54 @@ def detectar_idade_do_nome(nome):
 
 def detectar_restritivo_do_nome(nome):
     """Detecta o RESTRITIVO a partir do NOME do produto no Excel.
-    Retorna dict: {'numero': int, 'unidade': 'ANOS'/'MESES', 'tipo': 'restritivo'}
-    ou None se não houver RESTRITIVO explícito no nome."""
+    Retorna dict: {'numero': int, 'unidade': 'ANOS'/'MESES', 'tipo': 'restritivo', 'grafia_estranha': bool}
+    ou None se não houver RESTRITIVO no nome. Aceita a palavra escrita errado (ex.: 'RESTRTIVO -3ANOS')
+    e, se o nome tem INDICATIVO, um '-3ANOS' solto depois dele; nesses casos 'grafia_estranha' = True
+    (quem gera a etiqueta avisa, para corrigirem o Excel)."""
     if not nome:
         return None
     nome_upper = str(nome).upper()
+
+    def _res(m, estranha):
+        unidade = "MESES" if "MES" in m.group(2) or "MÊS" in m.group(2) else "ANOS"
+        return {"numero": int(m.group(1)), "unidade": unidade, "tipo": "restritivo", "grafia_estranha": estranha}
 
     # Busca explícita: 'RESTRITIVO -3ANOS', 'RESTRITIVO -3 ANOS', 'RESTRIÇÃO -3ANOS'
     rest = re.search(r'RESTRIT\w*\s*-\s*(\d+)\s*(ANOS?|MESES?|M[ÊE]S)', nome_upper)
     if not rest:
         rest = re.search(r'RESTRI[ÇC][ÃA]O\s*-\s*(\d+)\s*(ANOS?|MESES?|M[ÊE]S)', nome_upper)
     if rest:
-        unidade = "MESES" if "MES" in rest.group(2) or "MÊS" in rest.group(2) else "ANOS"
-        return {"numero": int(rest.group(1)), "unidade": unidade, "tipo": "restritivo"}
+        return _res(rest, False)
 
+    # Palavra escrita errado: começa com RESTR e traz '-N ANOS' (ex.: RESTRTIVO, RESTRTITIVO, RESTRTIVA)
+    rest = re.search(r'RESTR[A-ZÇÃÕ]*\s*:?\s*[-–]\s*(\d+)\s*(ANOS?|MESES?|M[ÊE]S)', nome_upper)
+    if rest:
+        return _res(rest, True)
+
+    # Sem a palavra, mas com INDICATIVO no nome: o '-N ANOS' que vem depois é o restritivo
+    if 'INDICATIVO' in nome_upper:
+        _depois = nome_upper[nome_upper.index('INDICATIVO'):]
+        rest = re.search(r'[-–]\s*(\d+)\s*(ANOS?|MESES?|M[ÊE]S)', _depois)
+        if rest:
+            return _res(rest, True)
+
+    return None
+
+
+def aviso_restritivo_item(ref_curta, nome, rest_det, cfg, textos_por_chave, idade_fmt):
+    """Avisos sobre o RESTRITIVO do item na hora de gerar a etiqueta (ou None):
+    - grafia fora do padrão no Excel (ex.: RESTRTIVO) → entendeu, mas pede para corrigir;
+    - nenhum restritivo no nome → a ATENÇÃO usaria o INDICATIVO no lugar: nunca em silêncio."""
+    nome_up = str(nome or '').upper()
+    if rest_det and rest_det.get('grafia_estranha'):
+        return (f"⚠️ Item {ref_curta}: o restritivo está escrito fora do padrão no NOME do Excel; entendi como "
+                f"-{rest_det['numero']} {rest_det['unidade']}. Corrija a palavra no Excel (RESTRITIVO -{rest_det['numero']}ANOS).")
+    if not rest_det and 'SEM RESTRI' not in nome_up:
+        _tit = (cfg.get('titulos_texto') or {}).get('ATENÇÃO')
+        _cont = textos_por_chave.get((cfg.get('tipo'), 'ATENÇÃO', _tit)) if _tit else None
+        if _cont and '{IDADE}' in _cont:
+            return (f"⚠️ Item {ref_curta}: não achei o RESTRITIVO no NOME do Excel; a ATENÇÃO saiu com o indicativo "
+                    f"({idade_fmt or 'sem idade'}) no lugar. Confira o nome e a etiqueta.")
     return None
 
 
@@ -3747,7 +3781,7 @@ def detectar_chorao_18m(nome, tem_corda=False):
     if not is_18m:
         return None
     # Tem restritivo -18 explícito → chorão 18m sempre
-    if re.search(r'RESTRIT\w*\s*-\s*18|RESTRI[ÇC][ÃA]O\s*-\s*18', n):
+    if re.search(r'RESTR\w*\s*-\s*18|RESTRI[ÇC][ÃA]O\s*-\s*18', n):
         return 'chorao18'
     # Sem restrição: só coloca se tiver corda
     if 'SEM RESTRI' in n:
@@ -6892,6 +6926,9 @@ def _gerar_lote_etiquetas(itens_config, cliente, origem, solicitante_cnpj, data_
 
         _rest_det = detectar_restritivo_do_nome(item.get('nome', ''))
         _restritivo_fmt = formatar_idade(_rest_det['numero'], _rest_det['unidade']) if _rest_det else None
+        _av_rest = aviso_restritivo_item(ref_curta, item.get('nome', ''), _rest_det, cfg, textos_por_chave, idade_fmt)
+        if _av_rest:
+            avisos.append(_av_rest)
         textos_dir = _montar_textos_direita(cfg['tipo'], idade_fmt, cfg.get('titulos_texto', {}), textos_por_chave, _restritivo_fmt)
         textos_dir = adicionar_texto_bolinha(textos_dir, item, cfg['tipo'], textos_por_chave, idade_fmt)
         _sac_img_cli = buscar_sac_imagem_cliente(cliente.get('apelido', ''))
@@ -7134,6 +7171,9 @@ def _gerar_lote_rotulagem(itens_config, origem, data_fab, lote,
 
         _rest_det = detectar_restritivo_do_nome(item.get('nome', ''))
         _restritivo_fmt = formatar_idade(_rest_det['numero'], _rest_det['unidade']) if _rest_det else None
+        _av_rest = aviso_restritivo_item(ref_curta, item.get('nome', ''), _rest_det, cfg, textos_por_chave, idade_fmt)
+        if _av_rest:
+            avisos.append(_av_rest)
         textos_dir = _montar_textos_direita(cfg['tipo'], idade_fmt, cfg.get('titulos_texto', {}), textos_por_chave, _restritivo_fmt)
         textos_dir = adicionar_texto_bolinha(textos_dir, item, cfg['tipo'], textos_por_chave, idade_fmt)
         _sac_img_cli = buscar_sac_imagem_cliente(cliente.get('apelido', ''))
